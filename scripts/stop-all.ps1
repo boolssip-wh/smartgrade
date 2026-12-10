@@ -7,7 +7,8 @@ $ErrorActionPreference = "Stop"
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $pidFiles = @(
     (Join-Path $projectRoot ".runtime\service-pids.json"),
-    (Join-Path $projectRoot ".runtime\sentinel-dashboard-pid.json")
+    (Join-Path $projectRoot ".runtime\sentinel-dashboard-pid.json"),
+    (Join-Path $projectRoot ".runtime\web-pid.json")
 )
 # A1 停止演示：只读取本项目 PID 文件，不会误杀电脑上其他 Java/Node 程序。
 $existingPidFiles = @($pidFiles | Where-Object { Test-Path -LiteralPath $_ })

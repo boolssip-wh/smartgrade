@@ -32,7 +32,7 @@ public class InternalTeacherController {
     }
 
     @GetMapping("/{teacherId}/notification-channel")
-    @Operation(operationId = "C01-5-03", summary = "供通知服务读取教师短信通道")
+    @Operation(operationId = "C01-5-03", summary = "读取教师通知方式")
     public ApiResponse<NotificationChannelApplicationService.RawChannel> notificationChannel(
             @PathVariable Long teacherId) {
         return ApiResponse.ok(channels.raw(teacherId), TraceId.current());

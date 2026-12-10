@@ -23,7 +23,7 @@ public class ImportJobController {
     }
 
     @GetMapping("/{jobId}/validation")
-    @io.swagger.v3.oas.annotations.Operation(operationId="C03-3-01", summary="100% 标出重复空白损坏文件")
+    @io.swagger.v3.oas.annotations.Operation(operationId="C03-3-01", summary="查看导入校验结果")
     public ApiResponse<ValidationView> validation(@PathVariable String jobId) {
         return ApiResponse.ok(service.validation(com.swu.smartgrade.common.security.AuthPrincipal.required().userId(), jobId), TraceId.current());
     }

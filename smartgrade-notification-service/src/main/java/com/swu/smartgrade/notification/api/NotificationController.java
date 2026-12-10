@@ -53,13 +53,13 @@ public class NotificationController {
     }
 
     @GetMapping("/sms-deliveries")
-    @Operation(operationId = "C07-5-01", summary = "查看最近短信发送记录")
+    @Operation(operationId = "C07-5-01", summary = "查看邮件发送记录")
     public ApiResponse<java.util.List<SmsDeliveryView>> smsDeliveries() {
         return ApiResponse.ok(smsService.recent(AuthPrincipal.required().userId()), TraceId.current());
     }
 
     @PostMapping("/test")
-    @Operation(operationId = "C07-5-02", summary = "向已绑定手机发送测试提醒")
+    @Operation(operationId = "C07-5-02", summary = "发送测试邮件")
     public ApiResponse<SmsDeliveryView> testSms() {
         return ApiResponse.ok(smsService.test(AuthPrincipal.required().userId()), TraceId.current());
     }

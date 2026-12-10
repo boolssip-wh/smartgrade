@@ -32,13 +32,13 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    @Operation(operationId = "C01-1-01", summary = "3 秒内完成教师登录")
+    @Operation(operationId = "C01-1-01", summary = "教师登录")
     public ApiResponse<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
         return ApiResponse.ok(authApplicationService.login(request), TraceId.current());
     }
 
     @GetMapping("/me")
-    @Operation(operationId = "C01-2-01", summary = "1 次令牌识别当前身份")
+    @Operation(operationId = "C01-2-01", summary = "读取当前教师身份")
     public ApiResponse<CurrentUserResponse> me(@RequestHeader("Authorization") String authorization) {
         return ApiResponse.ok(authApplicationService.me(AuthPrincipal.required().userId(), authorization), TraceId.current());
     }

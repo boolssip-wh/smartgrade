@@ -9,10 +9,10 @@ const showShell = computed(() => route.path !== '/login')
 const newCaseRequest = ref(0)
 
 const navItems = [
-  { path: '/workspace', label: '阅卷空间', code: '01' },
-  { path: '/results', label: '复核定分', code: '02' },
-  { path: '/reports', label: '统计报告', code: '03' },
-  { path: '/settings', label: '教师偏好与任务通知', code: '04' },
+  { path: '/workspace', label: '阅卷工作台', code: '卷' },
+  { path: '/results', label: '复核与评语', code: '复' },
+  { path: '/reports', label: '统计与导出', code: '报' },
+  { path: '/settings', label: '通知与设置', code: '设' },
 ]
 
 function logout() {

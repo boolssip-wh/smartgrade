@@ -21,7 +21,7 @@ public class GradingRetryController {
     private final GradingOrchestrator service;
     public GradingRetryController(GradingOrchestrator service) { this.service = service; }
     @PostMapping("/{taskId}/retry")
-    @io.swagger.v3.oas.annotations.Operation(operationId="C04-4-02", summary="提交一次幂等重试")
+    @io.swagger.v3.oas.annotations.Operation(operationId="C04-4-02", summary="重试初筛任务")
     public ApiResponse<GradingClient.TaskView> retry(@PathVariable String taskId,
             @RequestHeader("Idempotency-Key") String key, @Valid @RequestBody Request request) {
         return ApiResponse.ok(service.retry(AuthPrincipal.required().userId(), taskId, request.retryReason(), key), TraceId.current());

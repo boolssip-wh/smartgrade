@@ -7,7 +7,6 @@ import org.springframework.cloud.openfeign.FallbackFactory;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
-import java.util.List;
 
 /**
  * C3 降级证据：grading-service 超时、熔断或不可用时，调用端仍能得到结构化响应。
@@ -17,8 +16,8 @@ import java.util.List;
 public class GradingClientFallbackFactory implements FallbackFactory<GradingClient> {
     @Override
     public GradingClient create(Throwable cause) {
-        // 根因信息用于现场说明超时/连接失败的具体来源。
-        String reason = "评分服务已熔断或不可用：" + rootMessage(cause);
+        // 区分连接超时、处理超时、连接失败和普通熔断，返回稳定的中文提示。
+        String reason = FeignFailureMessages.describe("评分服务", cause);
         return new GradingClient() {
             @Override
             public ApiResponse<GradingClient.TaskView> get(String taskId) {
@@ -42,13 +41,5 @@ public class GradingClientFallbackFactory implements FallbackFactory<GradingClie
                 return ApiResponse.fail(50301, reason, TraceId.current());
             }
         };
-    }
-
-    private String rootMessage(Throwable cause) {
-        Throwable current = cause;
-        while (current != null && current.getCause() != null) {
-            current = current.getCause();
-        }
-        return current == null ? "unknown" : current.getMessage();
     }
 }

@@ -42,7 +42,7 @@ public class BatchController {
     }
 
     @GetMapping
-    @io.swagger.v3.oas.annotations.Operation(operationId="C03-1-02", summary="分页查看本人阅卷批次")
+    @io.swagger.v3.oas.annotations.Operation(operationId="C03-1-02", summary="查看阅卷批次")
     public ApiResponse<PageResult<BatchView>> list(@RequestParam(defaultValue = "1") int page,
                                                    @RequestParam(defaultValue = "20") int size,
                                                    @RequestParam(required = false) String status) {
@@ -50,26 +50,26 @@ public class BatchController {
     }
 
     @PostMapping
-    @io.swagger.v3.oas.annotations.Operation(operationId="C03-1-01", summary="3 步内创建阅卷批次")
+    @io.swagger.v3.oas.annotations.Operation(operationId="C03-1-01", summary="创建阅卷批次")
     public ApiResponse<BatchView> create(@Valid @RequestBody CreateBatchRequest request) {
         return ApiResponse.ok(service.create(AuthPrincipal.required().userId(), request), TraceId.current());
     }
 
     @GetMapping("/{batchId}")
-    @io.swagger.v3.oas.annotations.Operation(operationId="C03-1-03", summary="读取批次详情与当前状态")
+    @io.swagger.v3.oas.annotations.Operation(operationId="C03-1-03", summary="查看批次详情")
     public ApiResponse<BatchDetailView> detail(@PathVariable String batchId) {
         return ApiResponse.ok(service.detail(AuthPrincipal.required().userId(), batchId), TraceId.current());
     }
 
     @GetMapping("/{batchId}/progress")
-    @io.swagger.v3.oas.annotations.Operation(operationId="C03-4-01", summary="1 个 jobId 跟踪全批次进度")
+    @io.swagger.v3.oas.annotations.Operation(operationId="C03-4-01", summary="查看阅卷进度")
     public ApiResponse<ProgressView> progress(@PathVariable String batchId) {
         service.requireOwned(AuthPrincipal.required().userId(), batchId);
         return ApiResponse.ok(service.progress(batchId), TraceId.current());
     }
 
     @PostMapping("/{batchId}/answers/import")
-    @io.swagger.v3.oas.annotations.Operation(operationId="C03-2-01", summary="单次导入 20 份答卷")
+    @io.swagger.v3.oas.annotations.Operation(operationId="C03-2-01", summary="导入答卷")
     public ApiResponse<ImportResult> importAnswers(
             @PathVariable String batchId,
             @RequestParam("files") List<MultipartFile> files,
@@ -81,7 +81,7 @@ public class BatchController {
     }
 
     @GetMapping("/{batchId}/answers")
-    @io.swagger.v3.oas.annotations.Operation(operationId="C03-4-02", summary="读取批次答卷和处理状态")
+    @io.swagger.v3.oas.annotations.Operation(operationId="C03-4-02", summary="查看批次答卷")
     public ApiResponse<PageResult<AnswerView>> answers(@PathVariable String batchId,
                                                        @RequestParam(defaultValue = "1") int page,
                                                        @RequestParam(defaultValue = "20") int size,

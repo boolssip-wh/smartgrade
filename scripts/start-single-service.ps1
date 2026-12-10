@@ -1,7 +1,8 @@
 ﻿param(
     [Parameter(Mandatory = $true)]
     [ValidateSet("gateway","user","rubric","answer","grading","review","report","notification")]
-    [string]$ServiceName
+    [string]$ServiceName,
+    [switch]$NoWeb
 )
 
 $ErrorActionPreference = "Stop"
@@ -93,3 +94,11 @@ if ($health.status -ne "UP") {
     throw "$($service.Name) did not become healthy."
 }
 Write-Host "$($service.Name) started on port $($service.Port), PID $($p.Id)."
+
+if (-not $NoWeb) {
+    try {
+        & (Join-Path $PSScriptRoot "start-web.ps1")
+    } catch {
+        Write-Warning "Service is running, but the web console could not start: $($_.Exception.Message)"
+    }
+}

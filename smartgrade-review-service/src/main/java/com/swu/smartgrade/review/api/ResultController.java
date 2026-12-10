@@ -39,7 +39,7 @@ public class ResultController {
     }
 
     @PostMapping("/{answerId}/comment-suggestion")
-    @io.swagger.v3.oas.annotations.Operation(operationId = "C05-4-01", summary = "生成两条可编辑评语草稿")
+    @io.swagger.v3.oas.annotations.Operation(operationId = "C05-4-01", summary = "生成评语建议")
     public ApiResponse<CommentSuggestionResponse> suggestComment(
             @PathVariable String answerId,
             @Valid @RequestBody CommentSuggestionRequest request) {
@@ -48,7 +48,7 @@ public class ResultController {
     }
 
     @PutMapping("/{answerId}/final-score")
-    @io.swagger.v3.oas.annotations.Operation(operationId = "C05-3-01", summary = "确认最终分 最终评语并写入快照和审计")
+    @io.swagger.v3.oas.annotations.Operation(operationId = "C05-3-01", summary = "确认最终成绩")
     public ApiResponse<FinalScoreResponse> finalizeScore(
             @PathVariable String answerId,
             @Valid @RequestBody FinalScoreRequest request) {

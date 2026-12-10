@@ -37,25 +37,25 @@ public class InternalGradingController {
     }
 
     @GetMapping("/{taskId}")
-    @io.swagger.v3.oas.annotations.Operation(operationId = "C04-4-01", summary = "读取初筛任务状态和失败信息")
+    @io.swagger.v3.oas.annotations.Operation(operationId = "C04-4-01", summary = "查看初筛任务状态")
     public ApiResponse<TaskView> get(@PathVariable String taskId) {
         return ApiResponse.ok(service.get(taskId), TraceId.current());
     }
 
     @GetMapping("/capabilities")
-    @io.swagger.v3.oas.annotations.Operation(operationId = "C04-1-01", summary = "读取当前初筛适配器能力")
+    @io.swagger.v3.oas.annotations.Operation(operationId = "C04-1-01", summary = "查看识别能力")
     public ApiResponse<GradingCapabilities> capabilities() {
         return ApiResponse.ok(service.capabilities(), TraceId.current());
     }
 
     @PostMapping("/{taskId}/ocr")
-    @io.swagger.v3.oas.annotations.Operation(operationId = "C04-1-02", summary = "执行 OCR 适配或文本直读")
+    @io.swagger.v3.oas.annotations.Operation(operationId = "C04-1-02", summary = "识别答卷")
     public ApiResponse<OcrResult> ocr(@PathVariable String taskId, @RequestBody OcrRequest request) {
         return ApiResponse.ok(service.ocr(taskId, request), TraceId.current());
     }
 
     @PostMapping("/{taskId}/match")
-    @io.swagger.v3.oas.annotations.Operation(operationId = "C04-2-01", summary = "按冻结规则匹配并生成证据和建议分")
+    @io.swagger.v3.oas.annotations.Operation(operationId = "C04-2-01", summary = "匹配评分要点")
     public ApiResponse<MatchResult> match(@PathVariable String taskId, @RequestBody MatchRequest request) {
         return ApiResponse.ok(service.match(taskId, request), TraceId.current());
     }

@@ -43,34 +43,34 @@ public class RubricController {
     }
 
     @PostMapping
-    @Operation(operationId = "C02-1-01", summary = "1 次录入创建评分规则")
+    @Operation(operationId = "C02-1-01", summary = "创建评分规则")
     public ApiResponse<CreateRubricResponse> create(@Valid @RequestBody CreateRubricRequest request) {
         return ApiResponse.ok(service.create(access.requireCreate(request)), TraceId.current());
     }
 
     @PostMapping("/{rubricId}/parse")
-    @Operation(operationId = "C02-2-01", summary = "6 类内容拆分评分要点")
+    @Operation(operationId = "C02-2-01", summary = "解析评分要点")
     public ApiResponse<ParseRubricResponse> parse(@PathVariable String rubricId,
                                                   @Valid @RequestBody ParseRubricRequest request) {
         return ApiResponse.ok(service.parse(access.requireRubric(rubricId), request.sourceText()), TraceId.current());
     }
 
     @PutMapping("/{rubricId}/points")
-    @Operation(operationId = "C02-3-01", summary = "100% 权重合计自动校验")
+    @Operation(operationId = "C02-3-01", summary = "保存评分要点")
     public ApiResponse<UpdatePointsResponse> savePoints(@PathVariable String rubricId,
                                                         @Valid @RequestBody UpdatePointsRequest request) {
         return ApiResponse.ok(service.savePoints(access.requireRubric(rubricId), request.points()), TraceId.current());
     }
 
     @PostMapping("/{rubricId}/compile")
-    @Operation(operationId = "C02-4-01", summary = "1 次冻结形成不可变版本")
+    @Operation(operationId = "C02-4-01", summary = "冻结评分规则")
     public ApiResponse<CompileRubricResponse> compile(@PathVariable String rubricId,
                                                       @Valid @RequestBody CompileRubricRequest request) {
         return ApiResponse.ok(service.compile(access.requireRubric(rubricId), request.expectedWeightTotal()), TraceId.current());
     }
 
     @GetMapping("/{rubricId}/versions/{version}")
-    @Operation(operationId = "C02-4-02", summary = "读取不可变规则快照")
+    @Operation(operationId = "C02-4-02", summary = "查看规则版本")
     public ApiResponse<RubricVersionView> version(@PathVariable String rubricId, @PathVariable @Min(1) int version) {
         return ApiResponse.ok(service.version(access.requireRubric(rubricId), version), TraceId.current());
     }

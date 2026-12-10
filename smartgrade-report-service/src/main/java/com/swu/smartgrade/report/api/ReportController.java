@@ -37,19 +37,19 @@ public class ReportController {
     }
 
     @PostMapping("/exports")
-    @Operation(operationId = "C06-2-01", summary = "创建 CSV 或 XLSX 成绩导出任务")
+    @Operation(operationId = "C06-2-01", summary = "生成成绩文件")
     public ApiResponse<ExportCreated> create(@Valid @RequestBody CreateExportRequest request) {
         return ApiResponse.ok(service.create(AuthPrincipal.required().userId(), request), TraceId.current());
     }
 
     @GetMapping("/exports/{exportId}")
-    @Operation(operationId = "C06-2-02", summary = "查询导出状态和下载地址")
+    @Operation(operationId = "C06-2-02", summary = "查看导出结果")
     public ApiResponse<ExportView> get(@PathVariable String exportId) {
         return ApiResponse.ok(service.get(AuthPrincipal.required().userId(), exportId), TraceId.current());
     }
 
     @GetMapping("/exports/{exportId}/download")
-    @Operation(summary = "下载本人未过期的成绩导出文件")
+    @Operation(summary = "下载成绩文件")
     public ResponseEntity<Resource> download(@PathVariable String exportId) {
         Long teacherId = AuthPrincipal.required().userId();
         String filename = service.filename(teacherId, exportId);
@@ -61,7 +61,7 @@ public class ReportController {
     }
 
     @GetMapping("/batches/{batchId}/insights")
-    @Operation(operationId = "C06-1-01", summary = "读取平均分和要点漏点统计")
+    @Operation(operationId = "C06-1-01", summary = "查看批次统计")
     public ApiResponse<InsightsView> insights(@PathVariable String batchId,
                                               @RequestParam(required = false) Integer rubricVersion) {
         return ApiResponse.ok(service.insights(batchId), TraceId.current());

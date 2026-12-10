@@ -29,13 +29,13 @@ public class TeacherNotificationChannelController {
     }
 
     @GetMapping
-    @Operation(operationId = "C01-5-01", summary = "读取教师短信通知绑定状态")
+    @Operation(operationId = "C01-5-01", summary = "读取通知方式")
     public ApiResponse<NotificationChannelView> get() {
         return ApiResponse.ok(service.getFor(AuthPrincipal.required()), TraceId.current());
     }
 
     @PutMapping
-    @Operation(operationId = "C01-5-02", summary = "绑定手机并设置短信通知开关")
+    @Operation(operationId = "C01-5-02", summary = "设置邮箱通知")
     public ApiResponse<NotificationChannelView> save(@Valid @RequestBody NotificationChannelRequest request) {
         return ApiResponse.ok(service.saveFor(AuthPrincipal.required(), request), TraceId.current());
     }

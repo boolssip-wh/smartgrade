@@ -29,13 +29,13 @@ public class TeacherCommentProfileController {
     }
 
     @GetMapping
-    @Operation(operationId = "C01-4-01", summary = "读取5类教师评语偏好")
+    @Operation(operationId = "C01-4-01", summary = "读取评语偏好")
     public ApiResponse<ProfileResponse> get() {
         return ApiResponse.ok(service.getFor(AuthPrincipal.required()), TraceId.current());
     }
 
     @PutMapping
-    @Operation(operationId = "C01-4-02", summary = "维护5类教师评语偏好")
+    @Operation(operationId = "C01-4-02", summary = "更新评语偏好")
     public ApiResponse<ProfileResponse> save(@Valid @RequestBody ProfileRequest request) {
         return ApiResponse.ok(service.saveFor(AuthPrincipal.required(), request), TraceId.current());
     }

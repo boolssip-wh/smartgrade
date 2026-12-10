@@ -1,6 +1,6 @@
 # 同标阅卷微服务平台
 
-同标阅卷面向主观题批量阅卷。平台把评分规则、答卷导入、手写识别、可解释初筛、教师复核、统计导出和通知拆分为独立服务，教师保留最终定分权。最终版新增浏览器中文语音输入、两条 AI 评语生成路径、手机任务提醒、Seata 跨服务短事务与 SkyWalking 全链路追踪。前端采用银灰与浅金配色，使用玻璃拟态卡片、金色操作按钮和真实数据仪表盘；强调标签可使用 `#b0c1d3`。
+同标阅卷面向主观题批量阅卷。平台把评分规则、答卷导入、手写识别、可解释初筛、教师复核、统计导出和通知拆分为独立服务，教师保留最终定分权。最终版支持浏览器中文语音输入、AI 评语建议、邮箱任务提醒、Seata 跨服务短事务与 SkyWalking 全链路追踪。前端采用银灰与浅金配色，使用玻璃拟态卡片、金色操作按钮和真实数据仪表盘；强调标签可使用 `#b0c1d3`。
 
 本版本按 2026 年 11 月 12 日作业文档对齐服务名称、接口编号、文件导入、重试与技术组件，并更新金灰配色与原试卷预览。7 个业务服务、28 项功能和 38 项登记接口（原文档 37 项加原件查看）的对应关系见 [contracts.json](docs/contracts.json)，实现边界和验收入口见 [实现与文档对应说明](docs/implementation-alignment.md)。覆盖以下闭环：
 
@@ -21,13 +21,13 @@
 | 编号 | Maven 模块 | 端口 | 职责 |
 |---|---|---:|---|
 | S00 | `smartgrade-gateway` | 8080 | 统一入口、JWT 校验、身份头透传、路由 |
-| C01 身份与教师偏好服务 | `smartgrade-user-service` | 8081 | BCrypt 登录、JWT、角色与五类教师偏好 |
-| C02 评分规则服务 | `smartgrade-rubric-service` | 8082 | 六类要点、100% 权重校验、不可变规则版本 |
-| C03 答卷批次服务 | `smartgrade-answer-service` | 8083 | 批次、幂等导入、文件校验、处理进度 |
-| C04 可解释初筛服务 | `smartgrade-grading-service` | 8084 | OCR、PDF 文本/扫描页、匹配、证据、最多三次重试 |
-| C05 复核定分服务 | `smartgrade-review-service` | 8085 | 三状态复核、评语草稿、人工定分、快照与审计 |
-| C06 统计报告服务 | `smartgrade-report-service` | 8086 | 已定分汇总、漏点统计、CSV/XLSX 导出 |
-| C07 任务通知服务 | `smartgrade-notification-service` | 8087 | 任务事件、站内通知、SSE 与轮询、手机绑定、短信网关 |
+| 身份与教师偏好 | `smartgrade-user-service` | 8081 | 登录、身份校验、权限、评语偏好与邮箱通知设置 |
+| 评分规则 | `smartgrade-rubric-service` | 8082 | 规则编制、要点解析、权重维护与版本冻结 |
+| 答卷批次 | `smartgrade-answer-service` | 8083 | 批次、幂等导入、文件校验与处理进度 |
+| 智能初筛 | `smartgrade-grading-service` | 8084 | 答卷识别、要点匹配、证据生成与失败重试 |
+| 复核与评语 | `smartgrade-review-service` | 8085 | 证据复核、评语建议、最终成绩、快照与审计 |
+| 统计与导出 | `smartgrade-report-service` | 8086 | 成绩统计、漏点分析与 CSV/XLSX 导出 |
+| 任务通知 | `smartgrade-notification-service` | 8087 | 站内通知、实时提醒与邮件提醒 |
 | Common | `smartgrade-common` | - | 统一响应、异常、traceId、JWT、身份上下文 |
 | Web | `smartgrade-web` | 5173 | Vue 3 + Vite 教师工作台 |
 
@@ -81,6 +81,24 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-all.ps1
 ```
 
 停止脚本会按本项目 JAR、Vite 和 Sentinel 的完整路径补查残留进程，并校验进程名和启动时间，避免 PID 复用后误停其他程序。普通停止保留 Nacos；需要全部关闭时运行 `scripts/stop-all.ps1 -IncludeNacos`，默认 Nacos 目录为当前用户的 `ai-infra/nacos/standalone/nacos-3.3.0`，可用 `-NacosHome` 指定其他目录。
+
+只启动一个 Java 服务时，启动脚本会同时确保教师工作台运行：
+
+```powershell
+.\scripts\start-single-service.ps1 -ServiceName user
+```
+
+前端地址：
+
+```text
+http://127.0.0.1:5173
+```
+
+已有前端会自动复用。只启动 Java 服务时增加 `-NoWeb`；也可以单独启动前端：
+
+```powershell
+.\scripts\start-web.ps1
+```
 
 ### 3. 构建和测试
 
