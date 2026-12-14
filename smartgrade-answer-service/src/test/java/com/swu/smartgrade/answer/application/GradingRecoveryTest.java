@@ -74,4 +74,22 @@ class GradingRecoveryTest {
         verify(reviews, times(1)).create(argThat(request -> "MANUAL_REVIEW".equals(request.status())));
         verify(grading, never()).ocr(anyString(), any());
     }
+
+    @Test void missingGradingTaskIsTreatedAsPendingAndCanRunOcrAgain() {
+        answer.setStatus("FAILED");
+        when(grading.get("TASK-A1")).thenReturn(ApiResponse.ok(null, null));
+        when(grading.ocr(anyString(), any())).thenReturn(ApiResponse.ok(new GradingClient.OcrResult(
+                "image text", BigDecimal.ONE, new BigDecimal("0.25"), 10, "vision", null, 5), null));
+        when(grading.match(anyString(), any())).thenReturn(ApiResponse.ok(new GradingClient.MatchResult(
+                List.of(), BigDecimal.ONE, BigDecimal.ONE), null));
+        when(reviews.create(any())).thenReturn(
+                ApiResponse.ok(new ReviewClient.CreatedResult("A1", "WAITING_REVIEW"), null));
+
+        GradingClient.TaskView state = service.retry(1L, "TASK-A1", "missing task retry", "retry-key-002");
+
+        assertEquals("WAITING_REVIEW", state.status());
+        assertEquals("WAITING_REVIEW", answer.getStatus());
+        verify(grading).ocr(eq("TASK-A1"), any());
+        verify(grading, never()).retry(anyString(), any());
+    }
 }

@@ -158,8 +158,11 @@ public class BatchApplicationService {
                 var batch = batchRepository.findById(batchId).orElseThrow();
                 batch.setStatus("COMPLETED"); batchRepository.save(batch);
             }
-        } catch (feign.FeignException ex) {
-            org.slf4j.LoggerFactory.getLogger(getClass()).warn("复核状态同步暂不可用，保留最近进度 {}", batchId);
+        } catch (Exception ex) {
+            // C3 查询隔离：复核服务未启动或不可用时只跳过状态同步，不能阻断批次列表、
+            // 批次详情和答卷导入等 answer-service 自有功能。
+            org.slf4j.LoggerFactory.getLogger(getClass())
+                    .warn("复核状态同步暂不可用，保留最近进度 {}: {}", batchId, ex.getMessage());
         }
     }
 }

@@ -212,6 +212,11 @@ public class GradingOrchestrator {
             GradingClient.TaskView state;
             try { state = gradingClient.get(taskId).data(); }
             catch (feign.FeignException.NotFound ex) { state = new GradingClient.TaskView(taskId, answer.getAnswerId(), "PENDING", 0, null); }
+            // The Feign fallback may translate a missing grading task into data=null instead of
+            // throwing NotFound. Treat it as a new pending task so the teacher can retry safely.
+            if (state == null) {
+                state = new GradingClient.TaskView(taskId, answer.getAnswerId(), "PENDING", 0, null);
+            }
             var task = state != null && List.of("PENDING", "WAITING_REVIEW", "MANUAL_REVIEW").contains(state.status())
                     ? state : gradingClient.retry(taskId, new GradingClient.RetryRequest(reason, key)).data();
             if (task == null) throw BusinessException.unavailable("初筛服务暂时不可用");
