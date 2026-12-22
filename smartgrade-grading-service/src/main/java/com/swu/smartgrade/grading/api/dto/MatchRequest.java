@@ -10,15 +10,13 @@ public record MatchRequest(
         int rubricVersion,
         // 规则要点及其关键词、同义表达。
         List<RubricPoint> points,
-        // 视觉模型估算的作答区覆盖率。
-        BigDecimal answerCoverageRatio,
         // 批次满分。
         BigDecimal maxScore,
         // 批次基础分。
         BigDecimal baseScore
 ) {
     public MatchRequest(String text, int rubricVersion, List<RubricPoint> points,
-                        BigDecimal answerCoverageRatio, BigDecimal maxScore) {
-        this(text, rubricVersion, points, answerCoverageRatio, maxScore, null);
+                        BigDecimal maxScore) {
+        this(text, rubricVersion, points, maxScore, null);
     }
 }

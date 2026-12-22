@@ -3,6 +3,8 @@ package com.swu.smartgrade.notification.application;
 import com.swu.smartgrade.common.api.BusinessException;
 import com.swu.smartgrade.common.event.DomainEvent;
 import com.swu.smartgrade.notification.api.dto.SmsDeliveryView;
+import com.swu.smartgrade.notification.api.dto.VerificationCodeMailRequest;
+import com.swu.smartgrade.notification.api.dto.VerificationCodeMailResponse;
 import com.swu.smartgrade.notification.domain.SmsDelivery;
 import com.swu.smartgrade.notification.domain.SmsDeliveryRepository;
 import com.swu.smartgrade.notification.infrastructure.client.NotificationChannelClient;
@@ -36,7 +38,7 @@ import java.util.UUID;
 public class SmsDispatchService {
     private static final Logger log = LoggerFactory.getLogger(SmsDispatchService.class);
     private static final Set<String> SMS_EVENTS =
-            Set.of("grading.started", "grading.completed", "review.completed");
+            Set.of("grading.started", "grading.completed", "grading.failed", "review.completed");
 
     private final NotificationChannelClient channelClient;
     private final SmsDeliveryRepository deliveries;
@@ -84,7 +86,7 @@ public class SmsDispatchService {
             sendAndRecord(event.teacherId(), event.eventId(), event.type(),
                     channel.contact(), message);
         } catch (Exception ex) {
-            log.warn("短信提醒未发送，不影响站内通知: {}", ex.getMessage());
+            log.warn("邮件提醒未发送，不影响站内通知: {}", ex.getMessage());
         }
     }
 
@@ -92,10 +94,10 @@ public class SmsDispatchService {
     public SmsDeliveryView test(Long teacherId) {
         NotificationChannelClient.Channel channel = channel(teacherId);
         if (channel == null || !channel.bound()) {
-            throw BusinessException.badRequest("请先绑定手机号");
+            throw BusinessException.badRequest("请先绑定邮箱");
         }
         if (!channel.enabled()) {
-            throw BusinessException.badRequest("请先开启短信通知");
+            throw BusinessException.badRequest("请先开启邮件通知");
         }
         SmsDelivery delivery = sendAndRecord(teacherId, null, "sms.test",
                 channel.contact(), "同标阅卷测试提醒：通知通道已连接，可在本页面查看发送记录。");
@@ -106,6 +108,55 @@ public class SmsDispatchService {
     public List<SmsDeliveryView> recent(Long teacherId) {
         return deliveries.findTop20ByTeacherIdOrderByCreatedAtDesc(teacherId)
                 .stream().map(this::view).toList();
+    }
+
+    public VerificationCodeMailResponse sendVerificationCode(VerificationCodeMailRequest request) {
+        String email = request == null || request.email() == null ? "" : request.email().trim();
+        String code = request == null || request.code() == null ? "" : request.code().trim();
+        String purpose = request == null || request.purpose() == null
+                ? "" : request.purpose().trim().toUpperCase();
+        if (email.isBlank() || !code.matches("\\d{6}")
+                || !Set.of("REGISTER", "PASSWORD_RESET", "CHANGE_EMAIL").contains(purpose)) {
+            throw BusinessException.badRequest("验证码邮件参数不合法");
+        }
+        String eventType = switch (purpose) {
+            case "REGISTER" -> "email.code.register";
+            case "PASSWORD_RESET" -> "email.code.password_reset";
+            default -> "email.code.change_email";
+        };
+        String title = switch (purpose) {
+            case "REGISTER" -> "同标阅卷注册验证码";
+            case "PASSWORD_RESET" -> "同标阅卷密码重置验证码";
+            default -> "同标阅卷换绑邮箱验证码";
+        };
+        String outgoing = title + "：" + code + "，5分钟内有效，请勿转告他人。";
+        SmsDelivery delivery = new SmsDelivery();
+        delivery.setDeliveryId("SMS" + UUID.randomUUID().toString()
+                .replace("-", "").substring(0, 16).toUpperCase());
+        delivery.setTeacherId(request.teacherId() == null ? 0L : request.teacherId());
+        delivery.setEventId(null);
+        delivery.setEventType(eventType);
+        delivery.setTargetMasked(mask(email));
+        delivery.setMessage(title + "（验证码不写入发送记录）");
+        delivery.setProvider(provider);
+        delivery.setCreatedAt(LocalDateTime.now());
+        try {
+            if ("webhook".equals(provider)) {
+                postWebhook(email, outgoing);
+                delivery.setStatus("SENT");
+            } else if ("smtp".equals(provider)) {
+                postEmail(email, outgoing, title);
+                delivery.setStatus("SENT");
+            } else {
+                delivery.setStatus("MOCKED");
+            }
+        } catch (Exception ex) {
+            delivery.setStatus("FAILED");
+            delivery.setErrorMessage(compact(ex.getMessage(), 240));
+        }
+        deliveries.save(delivery);
+        return new VerificationCodeMailResponse(delivery.getStatus(),
+                "MOCKED".equals(delivery.getStatus()) ? code : null);
     }
 
     private SmsDelivery sendAndRecord(Long teacherId, String eventId, String eventType,
@@ -126,7 +177,7 @@ public class SmsDispatchService {
                 postWebhook(contact, message);
                 delivery.setStatus("SENT");
             } else if ("smtp".equals(provider)) {
-                postEmail(contact, message);
+                postEmail(contact, message, "同标阅卷任务提醒");
                 delivery.setStatus("SENT");
             } else {
                 delivery.setStatus("MOCKED");
@@ -158,7 +209,7 @@ public class SmsDispatchService {
         }
     }
 
-    private void postEmail(String contact, String message) throws Exception {
+    private void postEmail(String contact, String message, String subject) throws Exception {
         // SMTP 邮件实现：465 端口使用 SSL，587 端口使用 STARTTLS。
         if (smtpUsername.isBlank() || smtpPassword.isBlank() || smtpFrom.isBlank()) {
             throw new IllegalStateException("邮箱通知未配置，请设置 SMTP 用户名、授权码和发件地址");
@@ -178,7 +229,7 @@ public class SmsDispatchService {
         MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, false, "UTF-8");
         helper.setFrom(smtpFrom);
         helper.setTo(contact);
-        helper.setSubject("同标阅卷任务提醒");
+        helper.setSubject(subject);
         helper.setText(message, false);
         sender.send(mimeMessage);
     }

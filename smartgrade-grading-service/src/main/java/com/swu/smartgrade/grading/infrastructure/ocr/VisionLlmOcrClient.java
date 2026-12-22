@@ -21,7 +21,7 @@ import java.util.Locale;
 
 @Component
 public class VisionLlmOcrClient {
-    // 图片识别提示词：只转录手写答案并估计卷面覆盖率，禁止凭空补写，便于评分结果可追溯。
+    // 图片识别提示词：忠实转录手写答案；区域估计仅保留为内部诊断，不参与评分。
     private static final String PROMPT = """
             你是严谨的中文手写答卷转录器。请只识别图片中的手写作答，不转录印刷题干、姓名栏或页眉。
             必须返回一个 JSON 对象，不要输出 Markdown 或解释，字段如下：
@@ -109,7 +109,7 @@ public class VisionLlmOcrClient {
     }
 
     private RecognizedDocument parseResponse(String body, ScoringProperties.Ocr config) throws Exception {
-        // 解析视觉模型约定 JSON：正文、识别置信度、卷面覆盖率和字符数都会落库作为证据。
+        // 解析视觉模型约定 JSON：正文、识别置信度和字符数用于评分，区域估计仅作内部诊断。
         JsonNode root = objectMapper.readTree(body);
         JsonNode contentNode = root.path("choices").path(0).path("message").path("content");
         String content = contentNode.isTextual() ? contentNode.asText() : joinContentParts(contentNode);

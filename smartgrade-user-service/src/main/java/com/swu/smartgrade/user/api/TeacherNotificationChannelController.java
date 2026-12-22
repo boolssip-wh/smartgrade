@@ -3,6 +3,7 @@ package com.swu.smartgrade.user.api;
 import com.swu.smartgrade.common.api.ApiResponse;
 import com.swu.smartgrade.common.api.TraceId;
 import com.swu.smartgrade.common.security.AuthPrincipal;
+import com.swu.smartgrade.user.api.dto.NotificationEnabledRequest;
 import com.swu.smartgrade.user.api.dto.NotificationChannelRequest;
 import com.swu.smartgrade.user.api.dto.NotificationChannelView;
 import com.swu.smartgrade.user.application.NotificationChannelApplicationService;
@@ -38,5 +39,12 @@ public class TeacherNotificationChannelController {
     @Operation(operationId = "C01-5-02", summary = "设置邮箱通知")
     public ApiResponse<NotificationChannelView> save(@Valid @RequestBody NotificationChannelRequest request) {
         return ApiResponse.ok(service.saveFor(AuthPrincipal.required(), request), TraceId.current());
+    }
+
+    @PutMapping("/enabled")
+    @Operation(operationId = "C01-5-04", summary = "开启或关闭任务邮件提醒")
+    public ApiResponse<NotificationChannelView> setEnabled(
+            @Valid @RequestBody NotificationEnabledRequest request) {
+        return ApiResponse.ok(service.setEnabledFor(AuthPrincipal.required(), request), TraceId.current());
     }
 }

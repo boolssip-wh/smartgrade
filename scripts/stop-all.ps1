@@ -134,6 +134,51 @@ foreach ($item in @($items)) {
         Write-Warning "Skipped stale PID record for $($item.name): $($item.pid)"
     }
 }
+# PID files can be overwritten by manual restarts. Re-scan the project's fixed
+# ports after the PID-based pass, so a leftover service can never make the next
+# start fail later with "Port already in use".
+for ($pass = 0; $pass -lt 5; $pass++) {
+    $remaining = @()
+    foreach ($port in $portMap.Keys) {
+        $connections = @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)
+        foreach ($connection in $connections) {
+            $descriptor = $portMap[$port]
+            $owner = Get-Process -Id $connection.OwningProcess -ErrorAction SilentlyContinue
+            if ($owner -and $owner.ProcessName -eq $descriptor.processName) {
+                $remaining += [PSCustomObject]@{
+                    name = $descriptor.name
+                    port = $port
+                    pid = $owner.Id
+                    process = $owner
+                }
+            }
+        }
+    }
+    $remaining = @($remaining | Sort-Object pid -Unique)
+    if (-not $remaining.Count) { break }
+    foreach ($entry in $remaining) {
+        Stop-Process -Id $entry.pid -Force -ErrorAction SilentlyContinue
+        if (-not $entry.process.WaitForExit(10000)) {
+            throw "Timed out stopping $($entry.name) on port $($entry.port) (PID $($entry.pid))."
+        }
+        Write-Host "Stopped leftover $($entry.name) on port $($entry.port) (PID $($entry.pid))."
+    }
+    Start-Sleep -Milliseconds 300
+}
+$stillListening = @()
+foreach ($port in $portMap.Keys) {
+    $connection = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($connection) {
+        $descriptor = $portMap[$port]
+        $owner = Get-Process -Id $connection.OwningProcess -ErrorAction SilentlyContinue
+        if ($owner -and $owner.ProcessName -eq $descriptor.processName) {
+            $stillListening += "$port(PID $($owner.Id))"
+        }
+    }
+}
+if ($stillListening.Count) {
+    throw "Project ports are still occupied after cleanup: $($stillListening -join ', ')."
+}
 foreach ($pidFile in $existingPidFiles) {
     Remove-Item -LiteralPath $pidFile -Force
 }

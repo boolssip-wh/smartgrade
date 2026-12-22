@@ -28,6 +28,8 @@ public class Batch {
     private String questionTitle;
     @Column(columnDefinition = "TEXT")
     private String questionText;
+    @Column(columnDefinition = "TEXT")
+    private String referenceAnswer;
     private BigDecimal maxScore; // DECIMAL(10,2)：两位小数，适合 20.00 分这类评分数据
     private BigDecimal baseScore; // 基础分，用于空答/未命中要点仍保留最低分
     private String status; // CREATED/PROCESSING/REVIEWING/COMPLETED/FAILED

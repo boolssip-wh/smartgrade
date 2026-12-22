@@ -54,6 +54,7 @@ try {
 }
 $started = @()
 $pidFile = Join-Path $runtime "service-pids.json"
+
 Push-Location $projectRoot
 try {
     Write-Host "Stopping previous project processes before rebuilding..."
@@ -73,7 +74,8 @@ try {
         # Windows PowerShell turns native stderr into ErrorRecord objects;
         # use Maven's exit code to decide success, keeping all diagnostics.
         $ErrorActionPreference = 'Continue'
-        & (Join-Path $PSScriptRoot "mvn17.cmd") -DskipTests clean package 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $buildLog
+        & (Join-Path $PSScriptRoot "mvn17.cmd") -DskipTests clean package 2>&1 |
+            ForEach-Object { "$_" } | Tee-Object -FilePath $buildLog
         $buildExit = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $previousErrorAction
@@ -100,6 +102,7 @@ try {
         @{ Name = "gateway"; AgentName = "smartgrade-gateway"; Jar = "smartgrade-gateway\target\smartgrade-gateway-1.0.0.jar"; Port = 8080 }
     )
 
+    $startedProcesses = @{}
     foreach ($service in $services) {
         $jar = Join-Path $projectRoot $service.Jar
         if (-not (Test-Path -LiteralPath $jar)) {
@@ -134,6 +137,7 @@ try {
             -ArgumentList $javaArguments `
             -WorkingDirectory $projectRoot -RedirectStandardOutput $stdout -RedirectStandardError $stderr `
             -WindowStyle Hidden -PassThru
+        $startedProcesses[$service.Name] = $process
         $started += [PSCustomObject]@{
             name = $service.Name
             pid = $process.Id
@@ -157,6 +161,18 @@ try {
     }
     $node = (Get-Command node.exe -ErrorAction Stop).Source
     $vite = Join-Path $webRoot "node_modules\vite\bin\vite.js"
+    $webOccupied = Get-NetTCPConnection -State Listen -LocalPort 5173 -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($webOccupied) {
+        $webOwner = Get-Process -Id $webOccupied.OwningProcess -ErrorAction SilentlyContinue
+        if ($webOwner -and $webOwner.ProcessName -eq "node") {
+            Stop-Process -InputObject $webOwner -Force
+            [void]$webOwner.WaitForExit(10000)
+            Write-Host "Stopped leftover web process (PID $($webOwner.Id))."
+        } else {
+            throw "Port 5173 is occupied by another application."
+        }
+    }
     $webProcess = Start-Process -FilePath $node -ArgumentList @("`"$vite`"", "--host", "127.0.0.1", "--port", "5173", "--strictPort") -WorkingDirectory $webRoot `
         -RedirectStandardOutput (Join-Path $logs "web.out.log") `
         -RedirectStandardError (Join-Path $logs "web.err.log") -WindowStyle Hidden -PassThru
@@ -171,6 +187,7 @@ try {
     $started | ConvertTo-Json | Set-Content -LiteralPath $pidFile -Encoding UTF8
 
     $deadline = (Get-Date).AddSeconds(420)
+    $allUp = $false
     do {
         $allUp = $true
         foreach ($service in $services) {
@@ -180,6 +197,10 @@ try {
                     $allUp = $false
                 }
             } catch {
+                $process = $startedProcesses[$service.Name]
+                if ($process -and $process.HasExited) {
+                    throw "$($service.Name) exited during startup. Check logs\$($service.Name).log."
+                }
                 $allUp = $false
             }
         }
@@ -187,6 +208,9 @@ try {
             $webResponse = Invoke-WebRequest -Uri "http://127.0.0.1:5173/" -UseBasicParsing -TimeoutSec 2
             if ($webResponse.StatusCode -ne 200) { $allUp = $false }
         } catch {
+            if ($webProcess.HasExited) {
+                throw "web exited during startup. Check logs\web.out.log and logs\web.err.log."
+            }
             $allUp = $false
         }
         if (-not $allUp) {

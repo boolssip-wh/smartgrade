@@ -76,7 +76,7 @@ class ReviewOrchestrationIntegrationTest {
     }
 
     @Test
-    void pendingStatusAndDecimalFinalScoreRemainConsistentOnEventReplay() {
+    void pendingStatusAndIntegerFinalScoreRemainConsistentOnEventReplay() {
         CreateResultRequest request = new CreateResultRequest(
                 "A-TEST-002", "B-TEST-002", "2026002", "待人工复核",
                 2L, 1, BigDecimal.ZERO, BigDecimal.TEN, BigDecimal.ZERO,
@@ -87,11 +87,17 @@ class ReviewOrchestrationIntegrationTest {
         var state = service.updateStatus(2L, "A-TEST-002",
                 new com.swu.smartgrade.review.api.dto.ReviewStatusRequest("WAITING_REVIEW", "补充证据"));
         assertThat(state.status()).isEqualTo("WAITING_REVIEW");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.finalizeScore(2L, "A-TEST-002",
+                        new com.swu.smartgrade.review.api.dto.FinalScoreRequest(
+                                new BigDecimal("8.25"), "人工确认", "需要补充依据。", 0)))
+                .isInstanceOf(com.swu.smartgrade.common.api.BusinessException.class)
+                .hasMessageContaining("最终分须为整数");
         service.finalizeScore(2L, "A-TEST-002",
                 new com.swu.smartgrade.review.api.dto.FinalScoreRequest(
-                        new BigDecimal("8.25"), "人工确认", "需要补充依据。", 0));
+                        new BigDecimal("8"), "人工确认", "需要补充依据。", 0));
         service.create(request);
-        assertThat(service.detail(2L, "A-TEST-002").finalScore()).isEqualByComparingTo("8.25");
+        assertThat(service.detail(2L, "A-TEST-002").finalScore()).isEqualByComparingTo("8");
+        assertThat(service.detail(2L, "A-TEST-002").finalScore().scale()).isZero();
         assertThat(service.detail(2L, "A-TEST-002").status()).isEqualTo("REVIEWED");
         assertThat(service.detail(2L, "A-TEST-002").baseScore()).isEqualByComparingTo("8");
         assertThat(service.summary("B-TEST-002").pointMissCounts().get(0).missCount()).isEqualTo(1L);

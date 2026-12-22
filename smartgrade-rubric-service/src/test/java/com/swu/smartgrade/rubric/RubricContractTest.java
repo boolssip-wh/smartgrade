@@ -44,7 +44,7 @@ class RubricContractTest {
     void refusesIncompleteWeightsBeforeDeletingPoints() {
         rubric("DRAFT");
         var point = new RubricPointRequest(null, "测试要点", "CONCEPT", List.of("概念"), List.of(),
-                new BigDecimal("40"), new BigDecimal("5"));
+                new BigDecimal("40"), new BigDecimal("5"), null);
         assertThatThrownBy(() -> service.savePoints("R1", List.of(point)))
                 .isInstanceOf(BusinessException.class).hasMessageContaining("100%");
         verifyNoInteractions(points);
@@ -101,7 +101,7 @@ class RubricContractTest {
         var parsed = service.parse("R1", "概念：关键词甲\n原理：关键词乙");
         assertThat(parsed.points()).extracting(p -> p.maxScore().toPlainString()).containsExactly("6.00", "6.00");
         var oversized = new RubricPointRequest(null, "概念要点", "CONCEPT", List.of("概念"), List.of(),
-                new BigDecimal("100"), new BigDecimal("20"));
+                new BigDecimal("100"), new BigDecimal("20"), null);
         assertThatThrownBy(() -> service.savePoints("R1", List.of(oversized)))
                 .isInstanceOf(BusinessException.class).hasMessageContaining("满分减基础分");
         verify(points, never()).deleteByRubricId(anyString());

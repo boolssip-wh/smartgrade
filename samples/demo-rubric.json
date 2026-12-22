@@ -1,5 +1,5 @@
 {
-  "sourceText": "有理想：有理想|理想信念|树立理想|听党话|跟党走|坚定信念\n敢担当：敢担当|敢于担当|勇于担当|责任担当|挺膺担当\n能吃苦：能吃苦|吃苦耐劳|艰苦奋斗|不怕困难|迎难而上\n肯奋斗：肯奋斗|不懈奋斗|拼搏奋斗|接续奋斗|努力奋斗\n作答篇幅：LENGTH_COVERAGE",
+  "sourceText": "有理想：有理想|理想信念|树立理想|听党话|跟党走|坚定信念\n敢担当：敢担当|敢于担当|勇于担当|责任担当|挺膺担当\n能吃苦：能吃苦|吃苦耐劳|艰苦奋斗|不怕困难|迎难而上\n肯奋斗：肯奋斗|不懈奋斗|拼搏奋斗|接续奋斗|努力奋斗\n作答篇幅：WORD_COUNT|200",
   "points": [
     {
       "pointName": "有理想",
@@ -35,11 +35,12 @@
     },
     {
       "pointName": "作答篇幅",
-      "pointType": "LENGTH_COVERAGE",
+      "pointType": "WORD_COUNT",
       "keywords": [],
       "variants": [],
       "weight": 10,
-      "maxScore": 1
+      "maxScore": 1,
+      "fullScoreWordCount": 200
     }
   ]
 }

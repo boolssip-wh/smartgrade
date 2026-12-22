@@ -2,6 +2,10 @@
 # 业务服务通过 spring.config.import 读取，再绑定到 ScoringProperties 等配置类。
 spring:
   cloud:
+    loadbalancer:
+      cache:
+        # 课堂演示要求 Nacos 上下线在数秒内对网关、Feign 和内部事件投递同时生效。
+        ttl: 1s
     sentinel:
       # C2 公共 Sentinel 数据源：应用启动后从 Nacos 拉取流控和熔断规则。
       eager: true
@@ -33,10 +37,10 @@ spring:
 
 smartgrade:
   grading:
-    # B3 现场可修改参数：基础分、最低卷面覆盖率、最少字符数均不硬编码在 Java 业务代码中。
+    # B3 现场可修改参数：基础分、默认作答字数满分线均不硬编码在 Java 业务代码中。
     base-score: 10
-    min-answer-area-ratio: 0.50
-    minimum-text-characters: 240
+    default-full-score-word-count: 200
+    # 各要点可按比例保留小数；建议总分四舍五入取整后再进入复核。
     round-to-integer: true
     ocr:
       # B3 图片识别参数：通过 Nacos 或环境变量配置模型提供器、地址、模型名和密钥。

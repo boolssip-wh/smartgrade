@@ -48,7 +48,7 @@ class RubricParseDistributionTest {
     }
 
     @Test
-    void recognizesCoverageAsSpecialPointType() {
+    void recognizesWordCountTargetAsSpecialPointType() {
         RubricRepository rubricRepository = mock(RubricRepository.class);
         Rubric rubric = new Rubric();
         rubric.setRubricId("R-CASE");
@@ -68,11 +68,34 @@ class RubricParseDistributionTest {
                 敢担当：敢担当|勇于担当
                 能吃苦：能吃苦|艰苦奋斗
                 肯奋斗：肯奋斗|不懈奋斗
-                作答篇幅：LENGTH_COVERAGE
+                作答篇幅：WORD_COUNT|200
                 """);
 
         assertThat(result.points()).hasSize(5);
-        assertThat(result.points().get(4).pointType()).isEqualTo("LENGTH_COVERAGE");
+        assertThat(result.points().get(4).pointType()).isEqualTo("WORD_COUNT");
         assertThat(result.points().get(4).keywords()).isEmpty();
+        assertThat(result.points().get(4).fullScoreWordCount()).isEqualTo(200);
+    }
+
+    @Test
+    void acceptsLegacyLengthTypeButStoresItAsWordCount() {
+        RubricRepository rubricRepository = mock(RubricRepository.class);
+        Rubric rubric = new Rubric();
+        rubric.setRubricId("R-LEGACY");
+        rubric.setStatus("DRAFT");
+        rubric.setMaxScore(new BigDecimal("20"));
+        when(rubricRepository.findForUpdate("R-LEGACY")).thenReturn(Optional.of(rubric));
+        RubricApplicationService service = new RubricApplicationService(
+                rubricRepository,
+                mock(RubricPointRepository.class),
+                mock(PointVariantRepository.class),
+                mock(RubricVersionRepository.class),
+                new ObjectMapper()
+        );
+
+        var result = service.parse("R-LEGACY", "概念：关键词\n作答篇幅：LENGTH_COVERAGE");
+
+        assertThat(result.points().get(1).pointType()).isEqualTo("WORD_COUNT");
+        assertThat(result.points().get(1).fullScoreWordCount()).isEqualTo(200);
     }
 }

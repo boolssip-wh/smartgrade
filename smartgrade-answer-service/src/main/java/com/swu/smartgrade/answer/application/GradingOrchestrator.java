@@ -166,7 +166,7 @@ public class GradingOrchestrator {
             answerRepository.save(answer);
             GradingClient.MatchResult match = gradingClient.match("TASK-" + answer.getAnswerId(),
                     new GradingClient.MatchRequest(ocr.text(), rubric.rubricVersion(), rubric.points(),
-                            ocr.answerCoverageRatio(), batch.getMaxScore(), batch.getBaseScore())).data();
+                            batch.getMaxScore(), batch.getBaseScore())).data();
             if (match == null) {
                 throw BusinessException.unavailable("评分服务暂时不可用，已触发服务降级");
             }

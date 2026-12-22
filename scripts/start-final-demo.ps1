@@ -72,9 +72,11 @@ $env:SEATA_ENABLED = "true"
 $env:SEATA_SERVER_ADDR = "127.0.0.1:8091"
 $env:SKYWALKING_AGENT_JAR = Join-Path $toolsRoot "skywalking-agent\skywalking-agent.jar"
 $env:SKYWALKING_BACKEND_SERVICE = "127.0.0.1:11800"
-# A5/D1 数据隔离：answer 和 review 各自连接独立数据库，Seata 通过 undo_log 保证跨库回滚。
+# A5/D1 数据隔离：user、answer 和 review 各自连接独立数据库，Seata 通过 undo_log 保证跨库回滚。
+$env:USER_DB_URL = "jdbc:mysql://127.0.0.1:$MySqlPort/smartgrade_user?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai"
 $env:ANSWER_DB_URL = "jdbc:mysql://127.0.0.1:$MySqlPort/smartgrade_answer?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai"
 $env:REVIEW_DB_URL = "jdbc:mysql://127.0.0.1:$MySqlPort/smartgrade_review?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai"
+$env:USER_DB_DRIVER = "com.mysql.cj.jdbc.Driver"
 $env:ANSWER_DB_DRIVER = "com.mysql.cj.jdbc.Driver"
 $env:REVIEW_DB_DRIVER = "com.mysql.cj.jdbc.Driver"
 $env:DB_USERNAME = "smartgrade"
@@ -88,3 +90,6 @@ if ($NoBrowser) {
 }
 & powershell.exe -NoProfile -ExecutionPolicy Bypass `
     -File (Join-Path $PSScriptRoot "start-all.ps1") @startArguments
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+}

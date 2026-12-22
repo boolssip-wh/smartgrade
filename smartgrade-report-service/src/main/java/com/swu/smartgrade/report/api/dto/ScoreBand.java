@@ -1,4 +1,11 @@
 package com.swu.smartgrade.report.api.dto;
 
-public record ScoreBand(String key, String label, long count, double percentage) {
+public record ScoreBand(
+        String key,
+        String label,
+        String rateRange,
+        String scoreRange,
+        long count,
+        double percentage
+) {
 }

@@ -4,6 +4,7 @@ import json
 import math
 import random
 import re
+from decimal import Decimal, ROUND_HALF_UP
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -361,12 +362,13 @@ def expected_hits(text: str) -> list[str]:
 
 def calculate_expected_score(text: str, max_score: float = 20, base_score: float = 10) -> float:
     hits = expected_hits(text)
-    point_score = round((max_score - base_score) * 0.9 / 4, 2)
-    coverage_score = round((max_score - base_score) * 0.1, 2)
-    score = base_score + point_score * len(hits)
-    if normalized_char_count(text) >= 240:
-        score += coverage_score
-    return round(score, 2)
+    available = Decimal(str(max_score)) - Decimal(str(base_score))
+    point_score = (available * Decimal("0.9") / 4).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    word_count_score = (available * Decimal("0.1")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    ratio = min(Decimal("1"), Decimal(normalized_char_count(text)) / Decimal("200"))
+    earned_word_count = (word_count_score * ratio).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+    score = Decimal(str(base_score)) + point_score * len(hits) + earned_word_count
+    return int(score.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
 def render(spec: AnswerSpec) -> dict[str, object]:
@@ -387,7 +389,7 @@ def render(spec: AnswerSpec) -> dict[str, object]:
         "characters": normalized_char_count(spec.text),
         "contentHits": expected_hits(spec.text),
         "contentHitCount": len(expected_hits(spec.text)),
-        "lengthCoveragePassed": normalized_char_count(spec.text) >= 240,
+        "wordCountFullScore": normalized_char_count(spec.text) >= 200,
         "expectedSuggestedScore": calculate_expected_score(spec.text),
         "answerText": spec.text,
     }

@@ -21,6 +21,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * C05 复核定分核心业务：消费初筛结果、生成可编辑评语、教师确认最终分并保存快照与审计记录。
@@ -28,6 +30,7 @@ import java.util.UUID;
  */
 @Service
 public class ReviewApplicationService {
+    private static final Pattern WORD_COUNT_LINE = Pattern.compile("(\\d+)\\s*字满分线");
     private final GradingResultRepository resultRepository;
     private final HitEvidenceRepository evidenceRepository;
     private final ReviewRecordRepository reviewRepository;
@@ -84,7 +87,7 @@ public class ReviewApplicationService {
         } catch (Exception ex) {
             throw BusinessException.badRequest("评分要点目录格式错误");
         }
-        result.setSuggestedScore(request.suggestedScore());
+        result.setSuggestedScore(wholeScore(request.suggestedScore()));
         result.setMaxScore(request.maxScore());
         result.setBaseScore(com.swu.smartgrade.common.util.ScorePolicy.baseScore(request.maxScore(), request.baseScore()));
         result.setAnswerCoverageRatio(request.answerCoverageRatio());
@@ -115,7 +118,7 @@ public class ReviewApplicationService {
                 .filter(item -> batchId == null || batchId.isBlank() || batchId.equals(item.getBatchId()))
                 .filter(item -> status == null || status.isBlank() || status.equals(item.getStatus()))
                 .map(item -> new ResultListItem(item.getAnswerId(), item.getStudentNo(),
-                        item.getSuggestedScore(), item.getFinalScore(), item.getMaxScore(),
+                        wholeScore(item.getSuggestedScore()), wholeScore(item.getFinalScore()), item.getMaxScore(),
                         item.getConfidence(), item.getStatus()))
                 .toList();
         int safePage = Math.max(1, page);
@@ -140,7 +143,7 @@ public class ReviewApplicationService {
                 draft.getProfileVersion());
         return new ResultDetail(result.getResultId(), result.getAnswerId(), result.getStudentNo(),
                 result.getAnswerText(), result.getRubricVersion(), result.getConfidence(),
-                result.getSuggestedScore(), result.getFinalScore(), result.getMaxScore(),
+                wholeScore(result.getSuggestedScore()), wholeScore(result.getFinalScore()), result.getMaxScore(),
                 result.getAnswerCoverageRatio(),
                 result.getStatus(), evidence, comment,
                 com.swu.smartgrade.common.util.ScorePolicy.baseScore(result.getMaxScore(), result.getBaseScore()));
@@ -151,16 +154,22 @@ public class ReviewApplicationService {
                                                     CommentSuggestionRequest request) {
         // D3 关键逻辑：有教师口述要求时作为 instruction 传给 AI；无要求时走普通 AI 生成。
         GradingResult result = requireResult(teacherId, answerId);
+        requireWholeScore(request.finalScore(), "用于生成评语的最终分");
         UserClient.CommentProfile profile = loadProfile(teacherId);
         List<HitEvidence> evidence = evidenceRepository.findByResultId(result.getResultId());
-        String hits = evidence.isEmpty() ? "暂未识别到明确命中要点"
-                : String.join("、", evidence.stream().map(HitEvidence::getPointName).toList());
+        List<HitEvidence> contentEvidence = evidence.stream()
+                .filter(item -> !CommentWording.isLengthEvidence(item))
+                .toList();
+        String hits = contentEvidence.isEmpty() ? "暂未识别到明确内容要点"
+                : String.join("、", contentEvidence.stream().map(HitEvidence::getPointName).toList());
+        String lengthFeedback = CommentWording.lengthFeedback(evidence);
         String evidenceContext = "本题最终分：" + request.finalScore() + "/" + result.getMaxScore()
-                + "；命中要点：" + hits + "；"
-                + (evidence.isEmpty() ? "无明确证据。"
-                : "证据：" + String.join("；", evidence.stream()
+                + "；内容命中要点：" + hits + "；"
+                + (contentEvidence.isEmpty() ? "无明确内容证据。"
+                : "内容证据：" + String.join("；", contentEvidence.stream()
                 .map(item -> item.getPointName() + "：“" + item.getSentence() + "”")
                 .toList()))
+                + (lengthFeedback.isBlank() ? "" : "；作答长度评价：" + lengthFeedback + "。")
                 + "；教师偏好：" + profile.styleTag() + "；篇幅偏好：" + profile.lengthMode() + "。";
         List<String> generated = commentAiClient.generate(evidenceContext, request.teacherInstruction())
                 .orElse(null);
@@ -168,8 +177,8 @@ public class ReviewApplicationService {
         String styleSecond;
         String generationMode;
         if (generated != null) {
-            styleFirst = generated.get(0);
-            styleSecond = generated.get(1);
+            styleFirst = CommentWording.polish(generated.get(0), lengthFeedback);
+            styleSecond = CommentWording.polish(generated.get(1), lengthFeedback);
             generationMode = "AI";
         } else {
             // AI 未配置或超时不影响定分，回退到教师偏好模板并明确标记 TEMPLATE。
@@ -184,21 +193,23 @@ public class ReviewApplicationService {
                 case "STRICT" -> "请严格按评分要点补全依据。";
                 default -> "请结合原文证据核对遗漏。";
             };
+            String lengthSentence = CommentWording.lengthSentence(lengthFeedback);
             String first = opening + "。本题得分 " + request.finalScore() + "/" + result.getMaxScore()
-                    + "，已识别要点：" + hits + "。建议结合证据继续完善关键步骤。";
-            String second = "从现有作答看，" + (evidence.isEmpty() ? "需要重新核对题意与评分要点"
-                    : "你已经覆盖了 " + hits + "；可再检查遗漏要点和表达准确性") + "。";
+                    + "，已识别要点：" + hits + "。" + lengthSentence + "建议结合证据继续完善关键步骤。";
+            String second = "从现有作答看，" + (contentEvidence.isEmpty() ? "需要重新核对题意与评分要点"
+                    : "你已经覆盖了 " + hits + "；可再检查遗漏要点和表达准确性") + "。" + lengthSentence;
             first += encouragement;
             second += encouragement;
             if ("SHORT".equals(profile.lengthMode())) {
-                first = opening + "。已识别：" + hits + "。" + encouragement;
-                second = "本题 " + request.finalScore() + "/" + result.getMaxScore() + "。" + encouragement;
+                first = opening + "。已识别：" + hits + "。" + lengthSentence + encouragement;
+                second = "本题 " + request.finalScore() + "/" + result.getMaxScore() + "。"
+                        + lengthSentence + encouragement;
             } else if ("LONG".equals(profile.lengthMode())) {
                 first += "建议逐句比对参考要点，补充概念之间的联系，并用具体例子说明推理过程。";
                 second += "完成修改后，请再次核对题意、证据与结论是否一致。";
             }
-            styleFirst = applyBans(first, profile.bannedPhrases());
-            styleSecond = second;
+            styleFirst = applyBans(CommentWording.polish(first, lengthFeedback), profile.bannedPhrases());
+            styleSecond = applyBans(CommentWording.polish(second, lengthFeedback), profile.bannedPhrases());
             if (!profile.commonPhrases().isEmpty()) {
                 styleSecond = styleSecond + " " + profile.commonPhrases().get(0);
             }
@@ -237,11 +248,12 @@ public class ReviewApplicationService {
         // 人工最终分覆盖 AI 建议分；同步保存评语、成绩快照和审计日志，保证可追溯。
         GradingResult result = requireResult(teacherId, answerId);
         boolean firstReview = result.getFinalScore() == null && !"REVIEWED".equals(result.getStatus());
+        requireWholeScore(request.finalScore(), "最终分");
         if (request.finalScore().compareTo(BigDecimal.ZERO) < 0
                 || request.finalScore().compareTo(result.getMaxScore()) > 0) {
             throw BusinessException.badRequest("最终分必须在 0 到 " + result.getMaxScore() + " 之间");
         }
-        BigDecimal finalScore = request.finalScore().setScale(2, RoundingMode.HALF_UP);
+        BigDecimal finalScore = request.finalScore().setScale(0, RoundingMode.HALF_UP);
         ReviewRecord review = reviewRepository.findByResultId(result.getResultId()).orElseGet(ReviewRecord::new);
         if (review.getReviewId() == null) {
             review.setReviewId(id("RV"));
@@ -336,9 +348,10 @@ public class ReviewApplicationService {
                 .toList();
         List<ResultSummary.FinalizedScore> scores = reviewed.stream()
                 .map(item -> new ResultSummary.FinalizedScore(item.getAnswerId(), item.getStudentNo(),
-                        item.getFinalScore(), item.getMaxScore()))
+                        wholeScore(item.getFinalScore()), item.getMaxScore(), characterCount(item.getAnswerText())))
                 .toList();
         Map<String, String> pointNames = new LinkedHashMap<>();
+        Integer requiredWordCount = null;
         for (GradingResult result : reviewed) {
             if (result.getScoringPointsJson() != null) {
                 try {
@@ -352,6 +365,9 @@ public class ReviewApplicationService {
             List<HitEvidence> evidence = evidenceRepository.findByResultId(result.getResultId());
             for (HitEvidence hit : evidence) {
                 pointNames.putIfAbsent(hit.getPointId(), hit.getPointName());
+                if (requiredWordCount == null) {
+                    requiredWordCount = wordCountLine(hit.getSentence());
+                }
             }
         }
         long denominator = Math.max(1, reviewed.size());
@@ -368,7 +384,19 @@ public class ReviewApplicationService {
                 .map(item -> new ResultSummary.PointMissRate(item.pointId(), item.pointName(),
                         (double) item.missCount() / denominator))
                 .toList();
-        return new ResultSummary(scores, counts, rates);
+        return new ResultSummary(scores, counts, rates, requiredWordCount);
+    }
+
+    private int characterCount(String text) {
+        return text == null ? 0 : text.replaceAll("\\s+", "").length();
+    }
+
+    static Integer wordCountLine(String evidenceSentence) {
+        if (evidenceSentence == null) {
+            return null;
+        }
+        Matcher matcher = WORD_COUNT_LINE.matcher(evidenceSentence);
+        return matcher.find() ? Integer.valueOf(matcher.group(1)) : null;
     }
 
     @Transactional(readOnly = true)
@@ -427,6 +455,19 @@ public class ReviewApplicationService {
             }
         }
         return value;
+    }
+
+    static void requireWholeScore(BigDecimal score, String label) {
+        if (score == null) {
+            throw BusinessException.badRequest(label + "不能为空");
+        }
+        if (score.stripTrailingZeros().scale() > 0) {
+            throw BusinessException.badRequest(label + "须为整数；系统建议分按四舍五入取整");
+        }
+    }
+
+    private static BigDecimal wholeScore(BigDecimal score) {
+        return score == null ? null : score.setScale(0, RoundingMode.HALF_UP);
     }
 
     private void safeNotify(GradingResult result, String title, String content) {

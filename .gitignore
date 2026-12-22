@@ -16,3 +16,6 @@ logs/
 smartgrade-web/dist/
 *.tmp
 *.bak
+~$*
+__pycache__/
+*.pyc

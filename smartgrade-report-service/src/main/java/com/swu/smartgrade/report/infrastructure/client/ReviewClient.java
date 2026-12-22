@@ -16,11 +16,13 @@ public interface ReviewClient {
     record RemoteSummary(
             List<FinalizedScore> finalScores,
             List<PointMissCount> pointMissCounts,
-            List<PointMissRate> pointMissRates
+            List<PointMissRate> pointMissRates,
+            Integer requiredWordCount
     ) {
     }
 
-    record FinalizedScore(String answerId, String studentNo, BigDecimal finalScore, BigDecimal maxScore) {
+    record FinalizedScore(String answerId, String studentNo, BigDecimal finalScore,
+                          BigDecimal maxScore, int characterCount) {
     }
 
     record PointMissCount(String pointId, String pointName, long missCount) {

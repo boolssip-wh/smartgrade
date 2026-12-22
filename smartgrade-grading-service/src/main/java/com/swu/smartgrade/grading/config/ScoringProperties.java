@@ -17,10 +17,9 @@ import java.math.BigDecimal;
 @RefreshScope
 @ConfigurationProperties(prefix = "smartgrade.grading")
 public class ScoringProperties {
-    // B3 证据：基础分、最低卷面覆盖率、最少字数均来自外置配置，不在 Java 业务代码中硬编码。
+    // B3 证据：基础分、默认作答字数满分线均来自外置配置，不在 Java 业务代码中硬编码。
     private BigDecimal baseScore = new BigDecimal("10");
-    private BigDecimal minAnswerAreaRatio = new BigDecimal("0.50");
-    private int minimumTextCharacters = 240;
+    private int defaultFullScoreWordCount = 200;
     private boolean roundToInteger = true;
     private Ocr ocr = new Ocr();
 

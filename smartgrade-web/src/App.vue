@@ -62,7 +62,7 @@ function logout() {
           <div class="avatar">{{ session.user?.name?.slice(0, 1) || '师' }}</div>
           <div>
             <strong>{{ session.user?.name || '未登录' }}</strong>
-            <small>{{ { ADMIN: '管理员', ASSISTANT: '助教', TEACHER: '教师' }[session.user?.role] || '未登录' }}</small>
+            <small>{{ { ASSISTANT: '助教', TEACHER: '教师' }[session.user?.role] || '未登录' }}</small>
           </div>
           <button class="text-button" @click="logout">退出</button>
           </div>

@@ -91,7 +91,7 @@ public class GradingApplicationService {
     public MatchResult match(String taskId, MatchRequest request) {
         GradingTask task = task(taskId);
         MatchResult result = matcher.match(request.text(), request.points(),
-                request.answerCoverageRatio(), request.maxScore(), request.baseScore());
+                request.maxScore(), request.baseScore());
         task.setStatus("WAITING_REVIEW");
         task.setRubricVersion(request.rubricVersion());
         task.setIdempotencyKey(taskId + ":" + request.rubricVersion());
@@ -168,8 +168,8 @@ public class GradingApplicationService {
     }
 
     public GradingCapabilities capabilities() {
-        return new GradingCapabilities(properties.getBaseScore(), properties.getMinAnswerAreaRatio(),
-                properties.getMinimumTextCharacters(), properties.isRoundToInteger(),
+        return new GradingCapabilities(properties.getBaseScore(),
+                properties.getDefaultFullScoreWordCount(), properties.isRoundToInteger(),
                 properties.getOcr().getProvider(), properties.getOcr().getModel(),
                 properties.getOcr().isConfigured());
     }
@@ -255,7 +255,7 @@ public class GradingApplicationService {
         int characters = safeText.replaceAll("\\s+", "").length();
         BigDecimal ratio = BigDecimal.ZERO;
         // Text files do not have a paper image, so character fullness is the reproducible fallback metric.
-        int minimum = Math.max(1, properties.getMinimumTextCharacters());
+        int minimum = Math.max(1, properties.getDefaultFullScoreWordCount());
         if (!safeText.isBlank()) {
             ratio = BigDecimal.valueOf(Math.min(characters, minimum))
                     .divide(BigDecimal.valueOf(minimum), 2, RoundingMode.HALF_UP);

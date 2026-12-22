@@ -95,6 +95,7 @@ public class AnswerImportApplicationService {
         List<String> duplicates = new ArrayList<>();
         List<String> blank = new ArrayList<>();
         List<String> corrupted = new ArrayList<>();
+        List<ValidationView.RejectedFile> rejected = new ArrayList<>();
         Set<String> numbers = new HashSet<>();
         Set<String> hashes = new HashSet<>();
         for (Answer old : answerRepository.findByBatchIdOrderByStudentNo(batchId)) {
@@ -106,23 +107,54 @@ public class AnswerImportApplicationService {
             String studentNo = studentNo(file.name());
             String detectedSourceType = file.sourceType();
             byte[] bytes = file.bytes();
-            if (!studentNo.matches("[A-Za-z0-9_-]{1,64}")) { corrupted.add(file.name()); continue; }
-            if (bytes.length == 0) { blank.add(file.name()); continue; }
-            if (!reader.readable(file)) { corrupted.add(file.name()); continue; }
+            if (!studentNo.matches("[A-Za-z0-9_-]{1,64}")) {
+                corrupted.add(file.name());
+                rejected.add(new ValidationView.RejectedFile(file.name(), studentNo,
+                        "文件名无法提取合法学生编号，编号只允许字母、数字、下划线和短横线"));
+                continue;
+            }
+            if (bytes.length == 0) {
+                blank.add(file.name());
+                rejected.add(new ValidationView.RejectedFile(file.name(), studentNo, "文件内容为空"));
+                continue;
+            }
+            if (!reader.readable(file)) {
+                corrupted.add(file.name());
+                rejected.add(new ValidationView.RejectedFile(file.name(), studentNo,
+                        "文件内容损坏或与所选文件格式不匹配"));
+                continue;
+            }
             String hash = contentHash(bytes);
-            if (numbers.contains(studentNo) || hashes.contains(hash)) {
+            if (numbers.contains(studentNo)) {
                 duplicates.add(studentNo);
+                rejected.add(new ValidationView.RejectedFile(file.name(), studentNo,
+                        "该学生编号在本批次已存在答卷，同一学生只保留最先通过校验的一份，本次不新增、不覆盖"));
+                continue;
+            }
+            if (hashes.contains(hash)) {
+                duplicates.add(studentNo);
+                rejected.add(new ValidationView.RejectedFile(file.name(), studentNo,
+                        "文件内容与本批次已有答卷完全相同，不能更换文件名重复提交"));
                 continue;
             }
             if (detectedSourceType == null) {
                 corrupted.add(file.name());
+                rejected.add(new ValidationView.RejectedFile(file.name(), studentNo,
+                        "文件格式不受支持"));
                 continue;
             }
             String text = null;
             try { if ("TEXT".equals(detectedSourceType)) text = reader.text(file); }
-            catch (Exception ex) { corrupted.add(file.name()); continue; }
+            catch (Exception ex) {
+                corrupted.add(file.name());
+                rejected.add(new ValidationView.RejectedFile(file.name(), studentNo,
+                        "文本答卷无法按 UTF-8 解析"));
+                continue;
+            }
             if (text != null && text.isBlank()) {
                 blank.add(studentNo);
+                rejected.add(new ValidationView.RejectedFile(file.name(), studentNo,
+                        "文本答卷只有空白内容"));
                 continue;
             }
             Answer answer = new Answer();
@@ -144,7 +176,8 @@ public class AnswerImportApplicationService {
         }
         job.setAcceptedCount(accepted);
         job.setRejectedCount(inputs.size() - accepted);
-        job.setValidationJson(writeValidation(duplicates, blank, corrupted, accepted == 0 ? "FAILED" : accepted == inputs.size() ? "PASSED" : "PARTIAL_FAILED"));
+        job.setValidationJson(writeValidation(duplicates, blank, corrupted, rejected,
+                accepted == 0 ? "FAILED" : accepted == inputs.size() ? "PASSED" : "PARTIAL_FAILED"));
         job.setStatus(accepted == 0 ? "FAILED" : "PENDING");
         jobRepository.save(job);
         if (accepted > 0) {
@@ -174,9 +207,11 @@ public class AnswerImportApplicationService {
         }
     }
 
-    private String writeValidation(List<String> duplicates, List<String> blank, List<String> corrupted, String status) {
+    private String writeValidation(List<String> duplicates, List<String> blank, List<String> corrupted,
+                                   List<ValidationView.RejectedFile> rejected, String status) {
         try {
-            return objectMapper.writeValueAsString(new ValidationView(duplicates, blank, corrupted, status));
+            return objectMapper.writeValueAsString(
+                    new ValidationView(duplicates, blank, corrupted, rejected, status));
         } catch (Exception ex) {
             throw new IllegalStateException("无法保存校验结果", ex);
         }

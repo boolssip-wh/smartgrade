@@ -97,10 +97,17 @@ public class RubricApplicationService {
                     ? java.util.Arrays.stream(pieces[1].split("[|,，、]")).map(String::trim)
                     .filter(item -> !item.isBlank()).toList()
                     : List.of(name);
-            boolean lengthPoint = name.contains("篇幅")
-                    || keywords.stream().anyMatch("LENGTH_COVERAGE"::equalsIgnoreCase);
-            String pointType = lengthPoint ? "LENGTH_COVERAGE" : classify(name);
-            if (lengthPoint) {
+            boolean wordCountPoint = name.contains("篇幅")
+                    || name.contains("字数")
+                    || keywords.stream().anyMatch(this::isWordCountType);
+            String pointType = wordCountPoint ? "WORD_COUNT" : classify(name);
+            Integer fullScoreWordCount = null;
+            if (wordCountPoint) {
+                fullScoreWordCount = keywords.stream()
+                        .map(this::parseWordCount)
+                        .filter(java.util.Objects::nonNull)
+                        .findFirst()
+                        .orElse(200);
                 keywords = List.of();
             }
             boolean last = index == lines.size() - 1;
@@ -111,7 +118,7 @@ public class RubricApplicationService {
                     ? available.subtract(assignedScore)
                     : equalScore;
             points.add(new RubricPointView("P" + (index + 1), "P" + (index + 1), name,
-                    pointType, keywords, List.of(), weight, score));
+                    pointType, keywords, List.of(), weight, score, fullScoreWordCount));
             assignedWeight = assignedWeight.add(weight);
             assignedScore = assignedScore.add(score);
         }
@@ -137,8 +144,13 @@ public class RubricApplicationService {
             if (request.maxScore().signum() < 0 || request.maxScore().compareTo(available) > 0) {
                 throw BusinessException.badRequest("要点分值必须在0到可分配分之间");
             }
-            if (!"LENGTH_COVERAGE".equals(request.pointType()) && request.keywords().isEmpty()) {
+            boolean wordCountPoint = isWordCountType(request.pointType());
+            if (!wordCountPoint && request.keywords().isEmpty()) {
                 throw BusinessException.badRequest("每个关键词要点至少需要一个关键词");
+            }
+            if (wordCountPoint && (request.fullScoreWordCount() == null
+                    || request.fullScoreWordCount() < 1 || request.fullScoreWordCount() > 100000)) {
+                throw BusinessException.badRequest("作答字数要点须填写1至100000的满分字数");
             }
             if (request.pointId() != null && !request.pointId().isBlank()
                     && (!suppliedIds.add(request.pointId()) || !ownedIds.contains(request.pointId()))) {
@@ -158,10 +170,12 @@ public class RubricApplicationService {
             point.setRubricId(rubricId);
             point.setPointCode("P" + index++);
             point.setPointName(request.pointName());
-            point.setPointType(request.pointType());
+            boolean wordCountPoint = isWordCountType(request.pointType());
+            point.setPointType(wordCountPoint ? "WORD_COUNT" : request.pointType());
             point.setWeight(request.weight());
             point.setMaxScore(request.maxScore());
-            point.setKeywords(String.join("|", request.keywords()));
+            point.setKeywords(wordCountPoint ? "" : String.join("|", request.keywords()));
+            point.setFullScoreWordCount(wordCountPoint ? request.fullScoreWordCount() : null);
             pointRepository.save(point);
             List<String> variants = new ArrayList<>();
             for (String text : request.variants()) {
@@ -286,7 +300,25 @@ public class RubricApplicationService {
 
     private RubricPointView view(RubricPoint point, List<String> variants) {
         return new RubricPointView(point.getPointId(), point.getPointCode(), point.getPointName(),
-                point.getPointType(), split(point.getKeywords()), variants, point.getWeight(), point.getMaxScore());
+                point.getPointType(), split(point.getKeywords()), variants, point.getWeight(), point.getMaxScore(),
+                point.getFullScoreWordCount());
+    }
+
+    private boolean isWordCountType(String pointType) {
+        return "WORD_COUNT".equalsIgnoreCase(pointType) || "LENGTH_COVERAGE".equalsIgnoreCase(pointType);
+    }
+
+    private Integer parseWordCount(String value) {
+        if (value == null) {
+            return null;
+        }
+        String normalized = value.trim().replaceFirst("字$", "");
+        try {
+            int count = Integer.parseInt(normalized);
+            return count >= 1 && count <= 100000 ? count : null;
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     private BigDecimal availableScore(Rubric rubric) {

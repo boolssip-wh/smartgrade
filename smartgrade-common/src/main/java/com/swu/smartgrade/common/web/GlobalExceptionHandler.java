@@ -8,10 +8,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+import java.sql.SQLException;
 
 /**
  * B1 统一异常出口：把 BusinessException、参数校验异常和未知异常都转换成 ApiResponse。
@@ -45,8 +48,16 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleOther(Exception ex) {
-        // 未预期异常只向前端暴露通用信息，完整堆栈写入服务日志并通过 traceId 排查。
+        // 数据库连接故障给出可操作提示；其他未预期异常只返回通用信息，完整堆栈留在日志。
         log.error("未处理异常 traceId={}", TraceId.current(), ex);
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof DataAccessResourceFailureException
+                    || cause instanceof SQLException sql && sql.getSQLState() != null
+                    && sql.getSQLState().startsWith("08")) {
+                return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                        .body(ApiResponse.fail(50300, "数据库连接不可用，请检查数据库服务；可凭 traceId 查看服务日志", TraceId.current()));
+            }
+        }
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ApiResponse.fail(50000, "服务端内部错误", TraceId.current()));
     }

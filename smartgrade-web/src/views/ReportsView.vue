@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { api, guarded } from '../api.js'
+import { api, friendlyErrorMessage, guarded } from '../api.js'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
 import { notify, session } from '../session.js'
 
@@ -22,6 +22,10 @@ const gaugeStyle = computed(() => ({
 }))
 
 const scoreBands = computed(() => insights.value?.scoreBands || [])
+const wordCountInsight = computed(() => insights.value?.wordCountInsight || null)
+const requiredWordCount = computed(() => Number(wordCountInsight.value?.requiredWordCount || 0))
+const reachedRatePercent = computed(() => Math.min(100, Math.max(0, Number(wordCountInsight.value?.reachedRate || 0) * 100)))
+const belowRatePercent = computed(() => Math.min(100, Math.max(0, Number(wordCountInsight.value?.belowRate || 0) * 100)))
 const chartMaximum = computed(() => Math.max(4, Math.ceil(Math.max(0, ...scoreBands.value.map(band => band.count)) / 4) * 4))
 const chartTicks = computed(() => Array.from({ length: 5 }, (_, index) => ({
   value: chartMaximum.value * index / 4,
@@ -37,11 +41,17 @@ const chartBars = computed(() => {
     height: Number(band.count) / chartMaximum.value * 180,
   }))
 })
-const distributionDescription = computed(() => scoreBands.value.map(band => `${band.label}${band.count}份，占${(band.percentage * 100).toFixed(0)}%`).join('；'))
+const distributionDescription = computed(() => scoreBands.value
+  .map(band => `${band.label}${band.scoreRange}（${band.rateRange}）${band.count}份，占${(band.percentage * 100).toFixed(0)}%`)
+  .join('；'))
 const scoreDecimals = value => Math.min(2, String(value ?? 0).split('.')[1]?.length || 0)
 
+const isWordCountPoint = item => ['作答篇幅', '作答字数', '字数'].some(key => String(item?.pointName || '').includes(key))
+const pointInsights = computed(() => (insights.value?.pointInsights || []).filter(item => !isWordCountPoint(item)))
+const hasSeparateWordCountPoint = computed(() => (insights.value?.pointInsights || []).some(isWordCountPoint))
+
 const worstPoint = computed(() => {
-  const points = insights.value?.pointInsights || []
+  const points = pointInsights.value
   return [...points].sort((a, b) => b.missRate - a.missRate)[0] || null
 })
 
@@ -54,7 +64,7 @@ async function loadInsights() {
   try {
     insights.value = await api(`/api/reports/batches/${session.selectedBatchId}/insights`)
   } catch (error) {
-    notify(error.message, true)
+    notify(friendlyErrorMessage(error), true)
   } finally {
     loading.value = false
   }
@@ -96,7 +106,11 @@ async function download() {
       headers: { Authorization: `Bearer ${session.token}` },
     })
     if (!response.ok) {
-      notify('下载失败', true)
+      const payload = await response.json().catch(() => ({}))
+      const error = new Error(payload.message || '下载失败')
+      error.status = response.status
+      error.traceId = payload.traceId
+      notify(friendlyErrorMessage(error), true)
       return
     }
     const blob = await response.blob()
@@ -180,8 +194,8 @@ onMounted(loadInsights)
           <div><p class="eyebrow">SCORE DISTRIBUTION</p><h2>得分分布</h2></div>
           <span class="data-badge"><i></i> 实时结果</span>
         </div>
-        <figure v-if="scoreBands.length" class="distribution-chart">
-          <svg viewBox="0 0 600 310" role="img" aria-labelledby="distribution-title distribution-description">
+        <figure v-if="scoreBands.length && insights?.reviewedCount" class="distribution-chart">
+          <svg viewBox="0 0 600 340" role="img" aria-labelledby="distribution-title distribution-description">
             <title id="distribution-title">已定分答卷得分分布柱状图</title>
             <desc id="distribution-description">{{ distributionDescription }}</desc>
             <text x="22" y="30" class="chart-unit">答卷 / 份</text>
@@ -190,14 +204,18 @@ onMounted(loadInsights)
               <text x="52" :y="tick.y + 5" text-anchor="end">{{ tick.value }}</text>
             </g>
             <g v-for="band in chartBars" :key="band.key" class="chart-column" :class="`band-${band.key}`">
-              <title>{{ band.label }}：{{ band.count }} 份，占 {{ (band.percentage * 100).toFixed(0) }}%</title>
+              <title>{{ band.label }} {{ band.scoreRange }}（{{ band.rateRange }}）：{{ band.count }} 份，占 {{ (band.percentage * 100).toFixed(0) }}%</title>
               <rect :x="band.center - band.width / 2" :y="246 - band.height" :width="band.width" :height="band.height" rx="7" />
-              <text :x="band.center" :y="234 - band.height" text-anchor="middle" class="chart-value">{{ band.count }}</text>
-              <text :x="band.center" y="272" text-anchor="middle" class="chart-label">{{ band.label }}</text>
-              <text :x="band.center" y="298" text-anchor="middle" class="chart-percentage">{{ (band.percentage * 100).toFixed(0) }}%</text>
+              <text :x="band.center" :y="232 - band.height" text-anchor="middle" class="chart-value">{{ band.count }}份 · {{ (band.percentage * 100).toFixed(0) }}%</text>
+              <text :x="band.center" y="275" text-anchor="middle" class="chart-label">{{ band.label }}</text>
+              <text :x="band.center" y="297" text-anchor="middle" class="chart-range">{{ band.scoreRange }}</text>
+              <text :x="band.center" y="318" text-anchor="middle" class="chart-range">{{ band.rateRange }}</text>
             </g>
           </svg>
-          <figcaption>按得分等级统计 · 已定分 {{ insights?.reviewedCount || 0 }} 份</figcaption>
+          <figcaption>
+            等级按“最终分 ÷ 题目满分”划分；本批次满分 {{ insights?.maxScore || 0 }} 分，
+            横轴已换算为对应的整数分数段 · 已定分 {{ insights?.reviewedCount || 0 }} 份
+          </figcaption>
         </figure>
         <p v-if="!insights?.reviewedCount" class="empty-state">教师确认最终分后，这里会生成真实得分分布。</p>
       </article>
@@ -207,9 +225,10 @@ onMounted(loadInsights)
           <div><p class="eyebrow">POINT INSIGHTS</p><h2>要点漏点雷达</h2></div>
           <span v-if="worstPoint" class="risk-chip">最高 {{ (worstPoint.missRate * 100).toFixed(0) }}%</span>
         </div>
+        <p v-if="hasSeparateWordCountPoint" class="point-redirect">作答篇幅统计见下方的“作答篇幅与字数线”。</p>
         <div class="insight-list radar-list">
           <button
-            v-for="(item, index) in insights?.pointInsights"
+            v-for="(item, index) in pointInsights"
             :key="item.pointId"
             class="insight-row"
             @click="inspectPoint(item)"
@@ -222,9 +241,49 @@ onMounted(loadInsights)
             <div class="progress-track"><i :style="{ width: `${Math.min(100, item.missRate * 100)}%` }"></i></div>
             <strong>{{ (item.missRate * 100).toFixed(0) }}%</strong>
           </button>
-          <p v-if="!insights?.pointInsights?.length" class="empty-state">完成定分后显示真实要点遗漏情况。</p>
+          <p v-if="!pointInsights.length && !hasSeparateWordCountPoint" class="empty-state">完成定分后显示真实要点遗漏情况。</p>
         </div>
       </article>
+    </section>
+
+    <section class="panel word-length-panel">
+      <div class="panel-head">
+        <div>
+          <p class="eyebrow">ANSWER LENGTH</p>
+          <h2>作答篇幅与字数线</h2>
+        </div>
+        <span v-if="requiredWordCount > 0" class="data-badge"><i></i> 字数线 {{ requiredWordCount }} 字</span>
+      </div>
+      <p v-if="!insights?.reviewedCount" class="empty-state">教师确认最终分后，这里会统计达到与未达到字数线的人数比例。</p>
+      <p v-else-if="requiredWordCount < 1" class="empty-state">当前评分规则未设置字数满分线。</p>
+      <template v-else>
+        <div class="word-length-body">
+          <div class="word-length-summary">
+            <span>要求字数线</span>
+            <strong>{{ requiredWordCount }}<small>字</small></strong>
+            <small>按去空白后的作答字数统计</small>
+          </div>
+          <div class="word-length-distribution">
+            <div class="word-length-meter" aria-hidden="true">
+              <i class="reached" :style="{ width: `${reachedRatePercent}%` }"></i>
+              <i class="below" :style="{ width: `${belowRatePercent}%` }"></i>
+            </div>
+            <div class="word-length-legend">
+              <article class="word-length-item reached">
+                <b>{{ reachedRatePercent.toFixed(0) }}%</b>
+                <span>达到字数线</span>
+                <small>≥ {{ requiredWordCount }} 字 · {{ wordCountInsight.reachedCount }} 份</small>
+              </article>
+              <article class="word-length-item below">
+                <b>{{ belowRatePercent.toFixed(0) }}%</b>
+                <span>未达到字数线</span>
+                <small>&lt; {{ requiredWordCount }} 字 · {{ wordCountInsight.belowCount }} 份</small>
+              </article>
+            </div>
+          </div>
+        </div>
+        <p class="word-length-note">仅统计教师已确认最终分的答卷；等于字数线计为“达到字数线”。</p>
+      </template>
     </section>
 
     <section class="panel export-console">

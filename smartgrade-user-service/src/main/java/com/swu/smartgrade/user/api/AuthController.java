@@ -6,6 +6,12 @@ import com.swu.smartgrade.common.security.AuthPrincipal;
 import com.swu.smartgrade.user.api.dto.CurrentUserResponse;
 import com.swu.smartgrade.user.api.dto.LoginRequest;
 import com.swu.smartgrade.user.api.dto.LoginResponse;
+import com.swu.smartgrade.user.api.dto.PasswordResetCodeRequest;
+import com.swu.smartgrade.user.api.dto.PasswordResetRequest;
+import com.swu.smartgrade.user.api.dto.RegistrationCodeRequest;
+import com.swu.smartgrade.user.api.dto.RegisterRequest;
+import com.swu.smartgrade.user.api.dto.RegisterResponse;
+import com.swu.smartgrade.user.api.dto.VerificationCodeResponse;
 import com.swu.smartgrade.user.application.AuthApplicationService;
 import jakarta.validation.Valid;
 import io.swagger.v3.oas.annotations.Operation;
@@ -18,8 +24,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * A4/C01 接口入口：教师登录和当前身份读取。
- * LoginRequest 负责输入约束，AuthApplicationService 负责密码校验与 JWT 签发。
+ * 教师注册、登录和当前身份读取。
  */
 @RestController
 @RequestMapping("/api/auth")
@@ -33,8 +38,35 @@ public class AuthController {
 
     @PostMapping("/login")
     @Operation(operationId = "C01-1-01", summary = "教师登录")
-    public ApiResponse<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
+    public ApiResponse<LoginResponse> login(@RequestBody LoginRequest request) {
         return ApiResponse.ok(authApplicationService.login(request), TraceId.current());
+    }
+
+    @PostMapping("/register")
+    @Operation(operationId = "C01-1-02", summary = "注册教师或助教账号")
+    public ApiResponse<RegisterResponse> register(@Valid @RequestBody RegisterRequest request) {
+        return ApiResponse.ok(authApplicationService.register(request), TraceId.current());
+    }
+
+    @PostMapping("/register-code")
+    @Operation(operationId = "C01-1-03", summary = "发送注册邮箱验证码")
+    public ApiResponse<VerificationCodeResponse> registerCode(
+            @Valid @RequestBody RegistrationCodeRequest request) {
+        return ApiResponse.ok(authApplicationService.sendRegistrationCode(request), TraceId.current());
+    }
+
+    @PostMapping("/password-reset-code")
+    @Operation(operationId = "C01-1-04", summary = "发送找回密码邮箱验证码")
+    public ApiResponse<VerificationCodeResponse> passwordResetCode(
+            @Valid @RequestBody PasswordResetCodeRequest request) {
+        return ApiResponse.ok(authApplicationService.sendPasswordResetCode(request), TraceId.current());
+    }
+
+    @PostMapping("/password-reset")
+    @Operation(operationId = "C01-1-05", summary = "通过邮箱验证码重新设置密码")
+    public ApiResponse<Void> passwordReset(@Valid @RequestBody PasswordResetRequest request) {
+        authApplicationService.resetPassword(request);
+        return ApiResponse.ok(null, TraceId.current());
     }
 
     @GetMapping("/me")

@@ -11,6 +11,7 @@ public record RubricPointView(
         List<String> keywords,
         List<String> variants,
         BigDecimal weight,
-        BigDecimal maxScore
+        BigDecimal maxScore,
+        Integer fullScoreWordCount
 ) {
 }

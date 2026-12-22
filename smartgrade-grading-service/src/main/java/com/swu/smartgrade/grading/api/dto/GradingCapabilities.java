@@ -4,8 +4,7 @@ import java.math.BigDecimal;
 
 public record GradingCapabilities(
         BigDecimal baseScore,
-        BigDecimal minimumCoverage,
-        int minimumTextCharacters,
+        int defaultFullScoreWordCount,
         boolean roundToInteger,
         String ocrProvider,
         String ocrModel,

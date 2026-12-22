@@ -117,7 +117,7 @@ foreach ($expected in $manifest.answers) {
         throw "Missing result for $($expected.studentNo)"
     }
     $detail = Call-Api GET "/api/results/$($item[0].answerId)"
-    $contentHits = @($detail.evidence | Where-Object matchType -ne "LENGTH")
+    $contentHits = @($detail.evidence | Where-Object matchType -notin @("WORD_COUNT", "LENGTH"))
     if ($contentHits.Count -ne $expected.contentHitCount) {
         throw "Evidence mismatch for $($expected.studentNo): expected $($expected.contentHitCount) content hits, actual $($contentHits.Count)"
     }
@@ -126,7 +126,7 @@ foreach ($expected in $manifest.answers) {
         expectedHitCount = $expected.contentHitCount
         actualContentHitCount = $contentHits.Count
         evidenceIds = @($contentHits | ForEach-Object evidenceId)
-        coveragePointHit = @($detail.evidence | Where-Object matchType -eq "LENGTH").Count -gt 0
+        wordCountPointHit = @($detail.evidence | Where-Object matchType -in @("WORD_COUNT", "LENGTH")).Count -gt 0
         suggestedScore = $detail.suggestedScore
         ocrConfidence = $detail.ocrConfidence
     }

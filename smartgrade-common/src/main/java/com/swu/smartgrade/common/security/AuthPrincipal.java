@@ -17,6 +17,6 @@ public record AuthPrincipal(Long userId, String username, String realName, Strin
     }
 
     public boolean isTeacher() {
-        return "TEACHER".equals(role) || "ADMIN".equals(role);
+        return "TEACHER".equals(role);
     }
 }

@@ -32,6 +32,9 @@ public class InternalBatchController {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("batchId", batch.getBatchId());
         result.put("teacherId", batch.getTeacherId());
+        result.put("examName", batch.getExamName());
+        result.put("questionNo", batch.getQuestionNo());
+        result.put("questionTitle", batch.getQuestionTitle());
         result.put("maxScore", batch.getMaxScore());
         result.put("baseScore", com.swu.smartgrade.common.util.ScorePolicy.baseScore(
                 batch.getMaxScore(), batch.getBaseScore()));

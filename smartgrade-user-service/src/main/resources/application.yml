@@ -10,10 +10,10 @@ spring:
     # B3 外置配置：启动时读取 Nacos 的 DataId=smartgrade-common.yaml，修改后可刷新。
     import: "optional:nacos:smartgrade-common.yaml?group=DEFAULT_GROUP&refreshEnabled=true"
   datasource:
-    url: ${DB_URL:jdbc:h2:mem:smartgrade_user;MODE=MySQL;DB_CLOSE_DELAY=-1}
+    url: ${USER_DB_URL:${DB_URL:jdbc:h2:mem:smartgrade_user;MODE=MySQL;DB_CLOSE_DELAY=-1}}
     username: ${DB_USERNAME:sa}
     password: ${DB_PASSWORD:}
-    driver-class-name: ${DB_DRIVER:org.h2.Driver}
+    driver-class-name: ${USER_DB_DRIVER:${DB_DRIVER:org.h2.Driver}}
   jpa:
     open-in-view: false
     hibernate:
@@ -40,6 +40,14 @@ spring:
         namespace: ${NACOS_NAMESPACE:public}
         group: ${NACOS_GROUP:DEFAULT_GROUP}
         register-enabled: true
+    openfeign:
+      circuitbreaker:
+        enabled: true
+      client:
+        config:
+          default:
+            connect-timeout: 4000
+            read-timeout: 15000
   jackson:
     default-property-inclusion: non_null
 

@@ -32,7 +32,7 @@ public class Answer {
     @Column(columnDefinition = "TEXT")
     private String ocrText;
     private BigDecimal ocrConfidence; // 识别置信度，DECIMAL(5,2)
-    private BigDecimal ocrCoverageRatio; // 手写内容占作答区域比例，用于卷面覆盖率要点
+    private BigDecimal ocrCoverageRatio; // 模型返回的内部诊断值，不展示也不参与评分
     private Integer ocrCharacterCount; // 识别出的有效字符数，满足最少字数阈值判断
     private String status; // PENDING/RUNNING/WAITING_REVIEW/FAILED 等
     private LocalDateTime createdAt;

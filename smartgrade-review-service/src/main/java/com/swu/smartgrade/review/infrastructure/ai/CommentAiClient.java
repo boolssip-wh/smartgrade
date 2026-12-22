@@ -26,9 +26,12 @@ import java.util.Optional;
 @Component
 public class CommentAiClient {
     private static final Logger log = LoggerFactory.getLogger(CommentAiClient.class);
-    private static final String SYSTEM_PROMPT = """
-            你是高校主观题阅卷的评语润色助手。教师保留最终判断权。
-            根据评分证据生成两条可直接编辑的中文评语草稿；如教师提供口述要求，应在不改变分数和证据的前提下落实这些要求。
+    static final String SYSTEM_PROMPT = """
+            你是高校主观题阅卷的评语助手。教师保留最终判断权。
+            评语对象是主观题作答，不是作文。统一使用“作答”“回答”“作答内容”等表述，不得使用“作文”“文章”“写作”“习作”。
+            根据评分证据生成两条可直接编辑的中文评语草稿；先概括有证据支持的内容表现，再自然指出一至两个具体改进方向，语气客观、温和，不套用生硬模板。如教师提供口述要求，应在不改变分数、证据和下列规则的前提下落实这些要求。
+            涉及作答长度时只能作定性评价：达到要求可写“作答内容长度合适”“篇幅适当、展开较充分”等；未达到要求直接写“字数偏少”“作答内容还可进一步展开”等。不得出现具体作答字数、目标字数、满分线、比例、扣分数值，也不得写“多少字低于多少字”之类的表述。
+            材料中的“作答长度评价”已经是面向评语的定性结论，应自然融入句子，不要解释评分公式。
             不得编造未提供的命中证据；不得改变分数；不得使用侮辱、歧视或确定性人格评价。
             两条草稿应有明显表达差异，篇幅精炼；如教师提供口述要求，优先落实其中的语气、重点和篇幅要求。
             只返回 JSON：{"comments":["第一条","第二条"]}，不要输出 Markdown。
@@ -105,13 +108,14 @@ public class CommentAiClient {
                 && apiKey != null && !apiKey.isBlank();
     }
 
-    private String userPrompt(String evidenceContext, String teacherInstruction) {
+    String userPrompt(String evidenceContext, String teacherInstruction) {
         String base = "评分与证据材料：\n" + evidenceContext
                 + "\n\n请生成两条 80 至 220 字的中文评语草稿。";
         if (teacherInstruction == null || teacherInstruction.isBlank()) {
-            return base + "\n保持客观、具体、温和，并指出一个可改进方向。";
+            return base + "\n保持客观、具体、温和，指出一个可改进方向；如材料含作答长度评价，应自然融入，不得补充具体字数或满分线。";
         }
-        return base + "\n\n教师语音生成要求：\n" + teacherInstruction.trim();
+        return base + "\n\n教师语音生成要求：\n" + teacherInstruction.trim()
+                + "\n仍须遵守：这是主观题作答而非作文；长度评价只作定性表述，不得出现具体字数、目标字数、满分线或扣分数值。";
     }
 
     private List<String> parse(String body) throws Exception {

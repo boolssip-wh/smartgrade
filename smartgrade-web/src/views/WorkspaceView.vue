@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { api, guarded } from '../api.js'
+import { api, friendlyErrorMessage, guarded } from '../api.js'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
 import { notify, selectBatch, session } from '../session.js'
 import { createImportAttempts } from '../importAttempts.js'
@@ -18,12 +18,15 @@ const QUESTION_TEXT = `在今年五四青年节到来之际，中共中央总书
 
 const REFERENCE_ANSWER = '从争做有理想、敢担当、能吃苦、肯奋斗的新时代好青年展开作答，并适当结合自身经历，言之有理即可。'
 const CASE_KEYWORDS = ['有理想', '敢担当', '能吃苦', '肯奋斗']
+const isWordCountPoint = (point) => ['WORD_COUNT', 'LENGTH_COVERAGE'].includes(point?.pointType)
 
 const batches = ref([])
 const batch = ref(null)
 const progress = ref(null)
 const answers = ref([])
 const importEntries = ref([])
+const importFeedback = ref(null)
+const selectionRejections = ref([])
 const importAttempts = createImportAttempts()
 const rubricId = ref('')
 const parseResult = ref(null)
@@ -57,6 +60,7 @@ const batchForm = reactive({
   questionNo: 'Q1',
   questionTitle: '如何争做新时代好青年，早日入党',
   questionText: QUESTION_TEXT,
+  referenceAnswer: REFERENCE_ANSWER,
   maxScore: 20,
   baseScore: 10,
 })
@@ -74,7 +78,7 @@ const rubricSource = ref(
   '敢担当：敢担当|敢于担当|勇于担当|责任担当|挺膺担当\n' +
   '能吃苦：能吃苦|吃苦耐劳|艰苦奋斗|不怕困难|迎难而上\n' +
   '肯奋斗：肯奋斗|不懈奋斗|拼搏奋斗|接续奋斗|努力奋斗\n' +
-  '作答篇幅：LENGTH_COVERAGE',
+  '作答篇幅：WORD_COUNT|200',
 )
 
 const rubricSpeech = useSpeechToText({
@@ -102,16 +106,22 @@ const selectedNames = computed(() => importEntries.value.map((entry) => entry.fi
 const batchBaseScore = computed(() => Number(batch.value?.baseScore ?? Math.min(10, Number(batch.value?.maxScore || 20))))
 const pointBudget = computed(() => Math.max(0, Number(batch.value?.maxScore || 20) - batchBaseScore.value))
 const keywordScore = computed(() => Number((parseResult.value?.points
-  ? parseResult.value.points.filter(point => point.pointType !== 'LENGTH_COVERAGE').reduce((sum, point) => sum + Number(point.maxScore || 0), 0)
+  ? parseResult.value.points.filter(point => !isWordCountPoint(point)).reduce((sum, point) => sum + Number(point.maxScore || 0), 0)
   : pointBudget.value * 0.9).toFixed(2)))
-const coverageScore = computed(() => Number((parseResult.value?.points
-  ? parseResult.value.points.filter(point => point.pointType === 'LENGTH_COVERAGE').reduce((sum, point) => sum + Number(point.maxScore || 0), 0)
+const wordCountScore = computed(() => Number((parseResult.value?.points
+  ? parseResult.value.points.filter(isWordCountPoint).reduce((sum, point) => sum + Number(point.maxScore || 0), 0)
   : pointBudget.value * 0.1).toFixed(2)))
 
 async function loadBatches() {
   const request = ++batchesRequest
   const selectionRequest = batchRequest
-  const data = await api('/api/batches?page=1&size=50')
+  let data
+  try {
+    data = await api('/api/batches?page=1&size=50')
+  } catch (error) {
+    if (!disposed && request === batchesRequest) notify(friendlyErrorMessage(error), true)
+    return
+  }
   if (disposed || request !== batchesRequest) return
   batches.value = data.items || []
   if (selectionRequest !== batchRequest) return
@@ -198,7 +208,7 @@ async function openBatch(item) {
     }
     schedulePolling()
   } catch (error) {
-    if (isCurrentBatch(batchId, request)) notify(error.message, true)
+    if (isCurrentBatch(batchId, request)) notify(friendlyErrorMessage(error), true)
   }
 }
 
@@ -220,7 +230,7 @@ async function refreshProgress() {
       pollTimer.value = null
     }
   } catch (error) {
-    if (isCurrentBatch(batchId, selectionRequest) && request === progressRequest) notify(error.message, true)
+    if (isCurrentBatch(batchId, selectionRequest) && request === progressRequest) notify(friendlyErrorMessage(error), true)
   }
 }
 
@@ -284,11 +294,11 @@ async function parseRubric() {
 }
 
 function applyCaseWeights(points) {
-  const keywordPoints = points?.filter((point) => point.pointType !== 'LENGTH_COVERAGE') || []
-  const coveragePoints = points?.filter((point) => point.pointType === 'LENGTH_COVERAGE') || []
+  const keywordPoints = points?.filter((point) => !isWordCountPoint(point)) || []
+  const wordCountPoints = points?.filter(isWordCountPoint) || []
   const names = keywordPoints.map((point) => point.pointName)
   const isExplanationCase = keywordPoints.length === 4
-    && coveragePoints.length === 1
+    && wordCountPoints.length === 1
     && CASE_KEYWORDS.every((keyword) => names.includes(keyword))
   if (!isExplanationCase) return
 
@@ -296,13 +306,23 @@ function applyCaseWeights(points) {
     point.weight = 22.5
     point.maxScore = Math.floor(pointBudget.value * 0.225 * 100 + 1e-8) / 100
   })
-  coveragePoints[0].weight = 10
-  coveragePoints[0].maxScore = Number((pointBudget.value - keywordPoints.reduce((sum, point) => sum + point.maxScore, 0)).toFixed(2))
+  wordCountPoints[0].pointType = 'WORD_COUNT'
+  wordCountPoints[0].weight = 10
+  wordCountPoints[0].maxScore = Number((pointBudget.value - keywordPoints.reduce((sum, point) => sum + point.maxScore, 0)).toFixed(2))
+  wordCountPoints[0].fullScoreWordCount = Number(wordCountPoints[0].fullScoreWordCount || 200)
 }
 
 async function saveAndCompile() {
   if (!batch.value || !rubricId.value || !parseResult.value?.points?.length) {
     notify('请先解析评分要点', true)
+    return
+  }
+  const invalidWordCount = parseResult.value.points.find((point) => isWordCountPoint(point)
+    && (!Number.isInteger(Number(point.fullScoreWordCount))
+      || Number(point.fullScoreWordCount) < 1
+      || Number(point.fullScoreWordCount) > 100000))
+  if (invalidWordCount) {
+    notify('作答字数的满分线须填写1至100000的整数', true)
     return
   }
   const batchId = batch.value.batchId
@@ -313,11 +333,12 @@ async function saveAndCompile() {
     points: parseResult.value.points.map((point) => ({
       pointId: point.pointId?.startsWith('P') && point.pointId.length > 4 ? point.pointId : null,
       pointName: point.pointName,
-      pointType: point.pointType || 'CONCEPT',
-      keywords: point.pointType === 'LENGTH_COVERAGE' ? [] : [...new Set((point.keywords || []).map(word => word.trim()).filter(Boolean))],
-      variants: point.pointType === 'LENGTH_COVERAGE' ? [] : [...new Set((point.variants || []).map(word => word.trim()).filter(Boolean))],
+      pointType: isWordCountPoint(point) ? 'WORD_COUNT' : point.pointType || 'CONCEPT',
+      keywords: isWordCountPoint(point) ? [] : [...new Set((point.keywords || []).map(word => word.trim()).filter(Boolean))],
+      variants: isWordCountPoint(point) ? [] : [...new Set((point.variants || []).map(word => word.trim()).filter(Boolean))],
       weight: Number(point.weight),
       maxScore: Number(point.maxScore),
+      fullScoreWordCount: isWordCountPoint(point) ? Number(point.fullScoreWordCount) : null,
     })),
   }
   await guarded(
@@ -353,30 +374,59 @@ async function handleDrop(event) {
 
 async function addFiles(fileList) {
   const supported = ['.txt', '.jpg', '.jpeg', '.png', '.pdf', '.zip']
-  const incoming = Array.from(fileList || []).filter((file) => {
-    const lower = file.name.toLowerCase()
-    return supported.some((extension) => lower.endsWith(extension))
-  })
-  const rejected = Array.from(fileList || []).length - incoming.length
-  if (rejected > 0) {
-    notify(`已忽略 ${rejected} 个不支持的文件`, true)
+  const allFiles = Array.from(fileList || [])
+  if (allFiles.length && importFeedback.value?.title === '导入校验结果') {
+    importFeedback.value = null
+  }
+  const incoming = []
+  const localRejections = []
+  for (const original of allFiles) {
+    const lower = original.name.toLowerCase()
+    if (supported.some((extension) => lower.endsWith(extension))) {
+      incoming.push(original)
+    } else {
+      localRejections.push({
+        file: original.name,
+        studentNo: '',
+        reason: '文件格式不支持，仅接受 TXT、JPG、JPEG、PNG、PDF 和 ZIP',
+      })
+    }
   }
   for (const original of incoming) {
     if (importEntries.value.length >= 20) {
-      notify('单次最多选择20个文件（ZIP解压后也须满足20份限制）', true)
-      break
+      localRejections.push({
+        file: original.name,
+        studentNo: '',
+        reason: '超过单次最多 20 份的上限，未加入本次上传队列',
+      })
+      continue
     }
     if (original.size > 20 * 1024 * 1024) {
-      notify(`${original.name} 超过单文件20MB限制`, true)
+      localRejections.push({
+        file: original.name,
+        studentNo: '',
+        reason: '超过单文件 20 MB 上限，未加入本次上传队列',
+      })
       continue
     }
     const exists = importEntries.value.some((entry) =>
       entry.file.name === original.name && entry.file.size === original.size)
-    if (exists) continue
+    if (exists) {
+      localRejections.push({
+        file: original.name,
+        studentNo: '',
+        reason: '该文件已在待上传列表中，本次未重复加入',
+      })
+      continue
+    }
     const file = original
     const kind = /\.txt$/i.test(file.name) ? 'TEXT' : /\.pdf$/i.test(file.name) ? 'PDF' : /\.zip$/i.test(file.name) ? 'ZIP' : 'IMAGE'
     if (importEntries.value.reduce((sum, entry) => sum + entry.file.size, 0) + file.size > 100 * 1024 * 1024) {
-      notify('单次上传总大小不得超过100MB', true)
+      localRejections.push({
+        file: original.name,
+        studentNo: '',
+        reason: '加入后会使单次上传总量超过 100 MB，未加入本次上传队列',
+      })
       continue
     }
     importEntries.value.push({
@@ -386,6 +436,17 @@ async function addFiles(fileList) {
       preview: kind === 'IMAGE' ? URL.createObjectURL(file) : '',
       status: 'READY',
     })
+  }
+  if (localRejections.length) {
+    selectionRejections.value.push(...localRejections)
+    importFeedback.value = {
+      title: '文件选择结果',
+      acceptedLabel: '待上传',
+      accepted: importEntries.value.length,
+      rejected: selectionRejections.value.length,
+      reasons: [...selectionRejections.value],
+    }
+    notify(`已加入 ${importEntries.value.length} 个待上传文件，另有 ${selectionRejections.value.length} 个文件未加入，具体原因见下方`, true)
   }
 }
 
@@ -404,12 +465,15 @@ async function importAnswers() {
     return
   }
   importing.value = true
+  importFeedback.value = null
+  const preselectionRejections = [...selectionRejections.value]
   const importingBatchId = batch.value.batchId
   const selectionRequest = batchRequest
   const submittedEntries = [...importEntries.value]
   try {
     let accepted = 0
     let rejected = 0
+    const rejectionReasons = []
     for (const sourceType of [...new Set(submittedEntries.map((entry) => entry.kind))]) {
       const group = submittedEntries.filter((entry) => entry.kind === sourceType)
       const form = new FormData()
@@ -421,18 +485,55 @@ async function importAnswers() {
       )
       accepted += result.acceptedCount
       rejected += result.rejectedCount || 0
+      if (result.rejectedCount) {
+        try {
+          const validation = await api(`/api/import-jobs/${result.jobId}/validation`)
+          rejectionReasons.push(...(validation.rejected || []))
+        } catch {
+          rejectionReasons.push({
+            file: `${result.rejectedCount} 份文件`,
+            studentNo: '',
+            reason: '文件已被拒绝，但详细校验原因暂时无法读取',
+          })
+        }
+      }
       group.forEach((entry) => entry.preview && URL.revokeObjectURL(entry.preview))
       importEntries.value = importEntries.value.filter((entry) => !group.includes(entry))
     }
-    notify(`已接收 ${accepted} 份答卷，校验拒绝 ${rejected} 份，可解释初筛已开始`)
-    if (batch.value?.batchId === importingBatchId) batch.value.status = 'PROCESSING'
-    window.setTimeout(async () => {
-      if (!isCurrentBatch(importingBatchId, selectionRequest)) return
-      await refreshProgress()
-      if (isCurrentBatch(importingBatchId, selectionRequest)) schedulePolling()
-    }, 900)
+    const allRejections = [...preselectionRejections, ...rejectionReasons]
+    const totalRejected = rejected + preselectionRejections.length
+    selectionRejections.value = []
+    importFeedback.value = {
+      title: '导入校验结果',
+      acceptedLabel: '接收',
+      accepted,
+      rejected: totalRejected,
+      reasons: allRejections,
+    }
+    if (totalRejected > 0) {
+      notify(`已接收 ${accepted} 份，拒绝 ${totalRejected} 份，具体原因见导入结果`, true)
+    } else {
+      notify(`已接收 ${accepted} 份答卷，初筛已开始`)
+    }
+    if (accepted > 0) {
+      if (batch.value?.batchId === importingBatchId) batch.value.status = 'PROCESSING'
+      window.setTimeout(async () => {
+        if (!isCurrentBatch(importingBatchId, selectionRequest)) return
+        await refreshProgress()
+        if (isCurrentBatch(importingBatchId, selectionRequest)) schedulePolling()
+      }, 900)
+    }
   } catch (error) {
-    notify(error.message, true)
+    if (preselectionRejections.length) {
+      importFeedback.value = {
+        title: '文件选择结果',
+        acceptedLabel: '待上传',
+        accepted: importEntries.value.length,
+        rejected: preselectionRejections.length,
+        reasons: preselectionRejections,
+      }
+    }
+    notify(friendlyErrorMessage(error), true)
   } finally {
     importing.value = false
   }
@@ -440,12 +541,12 @@ async function importAnswers() {
 
 function statusLabel(status) {
   return {
-    PENDING: '等待识别',
-    RUNNING: '视觉识别中',
+    PENDING: '等待初筛',
+    RUNNING: '初筛处理中',
     WAITING_REVIEW: '待复核',
     REVIEWING: '待复核',
     MANUAL_REVIEW: '人工复核',
-    FAILED: '识别失败',
+    FAILED: '初筛失败',
     PROCESSING: '正在处理',
     CREATED: '待配置',
     DRAFT: '待配置',
@@ -516,6 +617,10 @@ onBeforeUnmount(() => {
         <label class="field-label">完整题干
           <textarea v-model="batchForm.questionText" rows="7"></textarea>
         </label>
+        <label class="field-label">参考答案
+          <textarea v-model="batchForm.referenceAnswer" rows="3" maxlength="2000"
+            placeholder="填写本题参考答案或评分参考"></textarea>
+        </label>
         <button class="primary" type="submit" :disabled="creatingCase">{{ creatingCase ? '正在创建…' : '创建案例' }}</button>
       </form>
     </Transition>
@@ -545,7 +650,7 @@ onBeforeUnmount(() => {
           </button>
           <div class="reference-note">
             <span>参考答案</span>
-            <p>{{ REFERENCE_ANSWER }}</p>
+            <p>{{ batch.referenceAnswer || REFERENCE_ANSWER }}</p>
           </div>
         </article>
 
@@ -560,10 +665,13 @@ onBeforeUnmount(() => {
             <i>＋</i>
             <span><b>{{ keywordScore }}</b>要点分</span>
             <i>＋</i>
-            <span><b>{{ coverageScore }}</b>卷面篇幅</span>
+            <span><b>{{ wordCountScore }}</b>字数分</span>
             <i>＝</i>
             <span class="formula-total"><b>{{ batch.maxScore }}</b>满分</span>
           </div>
+          <p class="score-rounding-note">
+            评分要点可按比例产生小数分；全部要点相加后，建议总分按四舍五入取整（小数部分 ≥ 0.5 进位，否则舍去）。
+          </p>
           <div class="voice-field">
             <div class="voice-field-head">
               <span>可直接编辑，也可以口述规则；系统只提交识别后的文字，不保存录音。</span>
@@ -593,12 +701,17 @@ onBeforeUnmount(() => {
               v-for="(point, index) in parseResult.points"
               :key="point.pointId"
               class="criterion-card"
-              :class="{ length: point.pointType === 'LENGTH_COVERAGE' }"
+              :class="{ 'word-count': isWordCountPoint(point) }"
             >
               <span class="criterion-number">{{ String(index + 1).padStart(2, '0') }}</span>
               <input v-model="point.pointName" :disabled="!!compiled" class="criterion-name" />
-              <template v-if="point.pointType === 'LENGTH_COVERAGE'">
-                <p>视觉模型估计作答区覆盖率 ≥ 50%</p>
+              <template v-if="isWordCountPoint(point)">
+                <p class="word-count-rule">
+                  作答字数达到
+                  <input v-model.number="point.fullScoreWordCount" :disabled="!!compiled" type="number" min="1" max="100000" step="1" />
+                  字得该项满分
+                </p>
+                <small class="word-count-note">未达到时按“实际字数 ÷ 设定字数”的比例计分</small>
               </template>
               <template v-else>
                 <input
@@ -683,6 +796,19 @@ onBeforeUnmount(() => {
           <button class="primary wide pulse-button" :disabled="importing" @click="importAnswers">
             {{ importing ? '正在上传…' : '开始识别并初筛' }}
           </button>
+          <div v-if="importFeedback" class="import-feedback" :class="{ rejected: importFeedback.rejected > 0 }">
+            <div class="import-feedback-head">
+              <strong>{{ importFeedback.title }}</strong>
+              <span>{{ importFeedback.acceptedLabel || '接收' }} {{ importFeedback.accepted }} 份 · 拒绝 {{ importFeedback.rejected }} 份</span>
+            </div>
+            <ul v-if="importFeedback.reasons.length">
+              <li v-for="(item, index) in importFeedback.reasons" :key="`${item.file}-${index}`">
+                <b>{{ item.file }}</b>
+                <span v-if="item.studentNo">{{ item.studentNo }}</span>
+                <p>{{ item.reason }}</p>
+              </li>
+            </ul>
+          </div>
         </article>
 
         <article v-if="answers.length" class="panel answer-queue-card">
@@ -699,8 +825,8 @@ onBeforeUnmount(() => {
               </span>
               <span class="answer-state">{{ statusLabel(answer.processStatus) }}</span>
               <button v-if="answer.processStatus === 'FAILED' && answer.taskId" class="text-button" @click="retryAnswer(answer)">重试初筛</button>
-              <span v-if="answer.ocrCoverageRatio != null" class="coverage-pill">
-                卷面 {{ Math.round(Number(answer.ocrCoverageRatio) * 100) }}%
+              <span v-if="answer.ocrCharacterCount != null" class="word-count-pill">
+                作答 {{ answer.ocrCharacterCount }} 字
               </span>
             </div>
           </div>

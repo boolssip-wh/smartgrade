@@ -1,6 +1,6 @@
 <script setup>
 import { onBeforeUnmount, ref, watch } from 'vue'
-import { fetchOriginalAnswer } from '../api.js'
+import { fetchOriginalAnswer, friendlyErrorMessage } from '../api.js'
 
 const props = defineProps({ batchId: { type: String, required: true }, answerId: { type: String, required: true }, studentNo: String })
 const opened = ref(false)
@@ -38,7 +38,7 @@ async function open() {
     text.value = content
     original.value = { ...file, url: URL.createObjectURL(file.blob) }
   } catch (failure) {
-    if (request === requestId && failure.name !== 'AbortError') error.value = failure.message
+    if (request === requestId && failure.name !== 'AbortError') error.value = friendlyErrorMessage(failure)
   } finally {
     if (request === requestId) loading.value = false
   }

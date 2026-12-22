@@ -1,6 +1,6 @@
 <script setup>
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { api, guarded } from '../api.js'
+import { api, friendlyErrorMessage, guarded } from '../api.js'
 import { notify, session } from '../session.js'
 import OriginalAnswerViewer from '../components/OriginalAnswerViewer.vue'
 import { useSpeechToText } from '../speech.js'
@@ -10,6 +10,7 @@ const selected = ref(null)
 const suggestions = ref([])
 const generationMode = ref('')
 const suggesting = ref(false)
+const finalizing = ref(false)
 const loading = ref(false)
 const statusFilter = ref('WAITING_REVIEW')
 let resultsRequest = 0
@@ -37,6 +38,17 @@ function toggleCommentVoice() {
     return
   }
   commentSpeech.start()
+}
+
+function evidenceTypeLabel(type) {
+  if (['WORD_COUNT', 'LENGTH'].includes(type)) return '作答字数'
+  if (type === 'EXACT') return '关键词命中'
+  if (type === 'VARIANT') return '同义表达'
+  return type
+}
+
+function wholeScore(value) {
+  return Math.round(Number(value || 0))
 }
 
 function isCurrentResult(batchId, answerId, request) {
@@ -68,7 +80,7 @@ async function loadResults() {
     results.value = data.items || []
     if (results.value.length) await openResult(results.value[0])
   } catch (error) {
-    if (!disposed && request === resultsRequest && session.selectedBatchId === batchId) notify(error.message, true)
+    if (!disposed && request === resultsRequest && session.selectedBatchId === batchId) notify(friendlyErrorMessage(error), true)
   } finally {
     if (!disposed && request === resultsRequest) loading.value = false
   }
@@ -86,11 +98,11 @@ async function openResult(item) {
     const result = await api(`/api/results/${item.answerId}`)
     if (disposed || request !== selectionRequest || session.selectedBatchId !== batchId) return
     selected.value = result
-    review.finalScore = result.finalScore ?? result.suggestedScore ?? 0
+    review.finalScore = wholeScore(result.finalScore ?? result.suggestedScore ?? 0)
     review.finalComment = ''
     review.reviewNote = '教师已核对证据并确认给分。'
   } catch (error) {
-    if (!disposed && request === selectionRequest && session.selectedBatchId === batchId) notify(error.message, true)
+    if (!disposed && request === selectionRequest && session.selectedBatchId === batchId) notify(friendlyErrorMessage(error), true)
   }
 }
 
@@ -101,6 +113,10 @@ async function suggest() {
   const currentSelection = selectionRequest
   const request = ++suggestionRequest
   const finalScore = Number(review.finalScore)
+  if (!Number.isInteger(finalScore)) {
+    notify('最终分须为整数；系统建议分已按四舍五入取整', true)
+    return
+  }
   const profileVersion = selected.value.comment?.profileVersion
   suggesting.value = true
   try {
@@ -118,7 +134,7 @@ async function suggest() {
     const prefix = generationMode.value === 'AI' ? 'AI ' : '本地模板'
     notify(`${prefix}已根据评分证据生成两条评语`)
   } catch (error) {
-    if (isCurrentResult(batchId, answerId, currentSelection) && request === suggestionRequest) notify(error.message, true)
+    if (isCurrentResult(batchId, answerId, currentSelection) && request === suggestionRequest) notify(friendlyErrorMessage(error), true)
   } finally {
     if (isCurrentResult(batchId, answerId, currentSelection) && request === suggestionRequest) {
       suggesting.value = false
@@ -127,7 +143,12 @@ async function suggest() {
 }
 
 async function finalize() {
-  if (!selected.value) return
+  if (!selected.value || finalizing.value) return
+  const finalScore = Number(review.finalScore)
+  if (!Number.isInteger(finalScore)) {
+    notify('最终分须为整数；系统建议分已按四舍五入取整', true)
+    return
+  }
   if (!review.finalComment.trim()) {
     notify('请填写或选择最终评语', true)
     return
@@ -136,19 +157,23 @@ async function finalize() {
   const answerId = selected.value.answerId
   const currentSelection = selectionRequest
   ++suggestionRequest
-  await guarded(
-    () => api(`/api/results/${answerId}/final-score`, {
-      method: 'PUT',
-      body: {
-        finalScore: Number(review.finalScore),
-        reviewNote: review.reviewNote,
-        finalComment: review.finalComment,
-        commentProfileVersion: selected.value.comment?.profileVersion,
-      },
-    }),
-    '最终分、成绩快照与审计记录已保存',
-  )
-  if (isCurrentResult(batchId, answerId, currentSelection)) await loadResults()
+  finalizing.value = true
+  try {
+    await guarded(
+      () => api(`/api/results/${answerId}/final-score`, {
+        method: 'PUT',
+        body: {
+          finalScore,
+          reviewNote: review.reviewNote,
+          finalComment: review.finalComment,
+          commentProfileVersion: selected.value.comment?.profileVersion,
+        },
+      }),
+      '最终分、成绩快照与审计记录已保存',
+    )
+    if (isCurrentResult(batchId, answerId, currentSelection)) await loadResults()
+  } catch { /* guarded has displayed the failure. */ }
+  finally { finalizing.value = false }
 }
 
 onMounted(loadResults)
@@ -173,7 +198,7 @@ onBeforeUnmount(() => { disposed = true })
       >
         <span>
           <b>{{ item.studentNo }}</b>
-          <small>建议 {{ item.suggestedScore }}/{{ item.maxScore }} · 置信度 {{ (item.confidence * 100).toFixed(0) }}%</small>
+          <small>建议 {{ wholeScore(item.suggestedScore) }}/{{ item.maxScore }} · 置信度 {{ (item.confidence * 100).toFixed(0) }}%</small>
         </span>
         <em>{{ item.status }}</em>
       </button>
@@ -185,18 +210,17 @@ onBeforeUnmount(() => { disposed = true })
       <div class="panel">
         <div class="panel-head">
           <div><p class="eyebrow">EVIDENCE</p><h2>原文与命中证据</h2></div>
-          <span class="score-badge">{{ selected.suggestedScore }}/{{ selected.maxScore }}</span>
+          <span class="score-badge">{{ wholeScore(selected.suggestedScore) }}/{{ selected.maxScore }}</span>
         </div>
         <div class="review-metrics">
-          <span><b>{{ selected.answerText?.replace(/\s+/g, '').length || 0 }}</b> 有效字符</span>
-          <span><b>{{ selected.answerCoverageRatio == null ? '-' : Math.round(Number(selected.answerCoverageRatio) * 100) + '%' }}</b> 卷面覆盖</span>
+          <span><b>{{ selected.answerText?.replace(/\s+/g, '').length || 0 }}</b> 作答字数</span>
           <span><b>{{ (Number(selected.ocrConfidence || 0) * 100).toFixed(0) }}%</b> 识别置信度</span>
           <span><b>{{ selected.baseScore ?? Math.min(10, Number(selected.maxScore || 20)) }}</b> 基础分起算</span>
         </div>
         <div class="answer-text">{{ selected.answerText }}</div>
         <div class="evidence-list">
           <article v-for="item in selected.evidence" :key="item.evidenceId" class="evidence-card">
-            <span class="match-type">{{ item.matchType }}</span>
+            <span class="match-type">{{ evidenceTypeLabel(item.matchType) }}</span>
             <b>{{ item.pointName }}</b>
             <p>“{{ item.sentence }}”</p>
             <small>字符区间 {{ item.start }}–{{ item.end }} · 置信度 {{ (item.confidence * 100).toFixed(0) }}%</small>
@@ -212,10 +236,13 @@ onBeforeUnmount(() => { disposed = true })
             {{ suggesting ? 'AI 正在生成…' : 'AI 直接生成' }}
           </button>
         </div>
+        <p class="score-rounding-note">
+          各评分要点可按比例保留小数；全部要点相加后，建议分按四舍五入取整（小数部分 ≥ 0.5 进位，否则舍去）。教师最终确认分也须填写整数。
+        </p>
         <div class="review-form">
           <label>
             最终分（0–{{ selected.maxScore }}）
-            <input v-model.number="review.finalScore" type="number" min="0" :max="selected.maxScore" step="0.01" />
+            <input v-model.number="review.finalScore" type="number" min="0" :max="selected.maxScore" step="1" inputmode="numeric" />
           </label>
           <label>
             复核说明
@@ -251,7 +278,7 @@ onBeforeUnmount(() => { disposed = true })
           </p>
           <button v-for="text in suggestions" :key="text" @click="review.finalComment = text">{{ text }}</button>
         </div>
-        <button class="primary" @click="finalize">确认定分并写入快照</button>
+        <button class="primary" :disabled="finalizing" @click="finalize">{{ finalizing ? '正在保存…' : '确认定分并写入快照' }}</button>
       </div>
     </section>
     <section v-else class="panel empty-panel">

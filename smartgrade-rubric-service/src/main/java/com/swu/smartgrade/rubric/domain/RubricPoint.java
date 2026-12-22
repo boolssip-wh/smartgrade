@@ -26,6 +26,8 @@ public class RubricPoint {
     private BigDecimal maxScore;
     @Column(columnDefinition = "TEXT")
     private String keywords;
+    @Column(name = "full_score_word_count")
+    private Integer fullScoreWordCount;
 
     public String getPointId() {
         return pointId;
@@ -89,5 +91,13 @@ public class RubricPoint {
 
     public void setKeywords(String keywords) {
         this.keywords = keywords;
+    }
+
+    public Integer getFullScoreWordCount() {
+        return fullScoreWordCount;
+    }
+
+    public void setFullScoreWordCount(Integer fullScoreWordCount) {
+        this.fullScoreWordCount = fullScoreWordCount;
     }
 }

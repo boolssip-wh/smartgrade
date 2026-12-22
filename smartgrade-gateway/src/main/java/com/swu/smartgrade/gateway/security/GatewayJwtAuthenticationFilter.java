@@ -20,6 +20,7 @@ import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -28,6 +29,13 @@ import java.util.UUID;
  */
 @Component
 public class GatewayJwtAuthenticationFilter implements GlobalFilter, Ordered {
+    private static final Set<String> PUBLIC_AUTH_PATHS = Set.of(
+            "/api/auth/login",
+            "/api/auth/register",
+            "/api/auth/register-code",
+            "/api/auth/password-reset-code",
+            "/api/auth/password-reset");
+
     private final SecretKey key;
     private final ObjectMapper objectMapper;
     private final String gatewayToken;
@@ -46,8 +54,8 @@ public class GatewayJwtAuthenticationFilter implements GlobalFilter, Ordered {
         // C1 第一步：删除客户端可能伪造的身份头，避免未认证请求冒充用户或服务。
         ServerWebExchange external = stripUntrustedHeaders(exchange);
         String path = external.getRequest().getURI().getPath();
-        // 登录接口和静态/健康检查请求无需 JWT；其余 /api/** 必须先通过网关认证。
-        if (!path.startsWith("/api/") || "/api/auth/login".equals(path)) {
+        // 登录、注册、找回密码等公开认证入口无需 JWT；其余 /api/** 先经网关认证。
+        if (!path.startsWith("/api/") || PUBLIC_AUTH_PATHS.contains(path)) {
             return chain.filter(withTraceId(external));
         }
 

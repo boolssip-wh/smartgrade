@@ -10,6 +10,11 @@ public record RubricPoint(
         List<String> keywords,
         List<String> variants,
         BigDecimal weight,
-        BigDecimal maxScore
+        BigDecimal maxScore,
+        Integer fullScoreWordCount
 ) {
+    public RubricPoint(String pointId, String pointName, String pointType, List<String> keywords,
+                       List<String> variants, BigDecimal weight, BigDecimal maxScore) {
+        this(pointId, pointName, pointType, keywords, variants, weight, maxScore, null);
+    }
 }

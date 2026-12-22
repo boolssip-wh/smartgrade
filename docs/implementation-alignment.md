@@ -42,7 +42,7 @@ C04 保存 `grading_task`、`grading_result` 和 `hit_evidence`。C05 保存复�
 
 浏览器在隔离端口 4173 → 18100 实测默认题号 `Q1`、基础分 8 的创建案例、解析要点和保存冻结流程，页面显示 `8 + 10.8 + 1.2 = 20`，浏览器无警告或错误。另核验 1440×960 登录页两栏等高、图标无旋转、金色按钮，以及 390×844 窄屏无横向溢出；截图保留于 `.runtime/ui-previews`。
 
-随后修复 Windows 启动时残留进程占用 JAR、导致 `repackage` 无法重命名文件的问题。停止脚本按应用路径补查遗漏的进程并校验启动时间；启动前自动清理旧实例、执行 `clean package`，保留 `logs/build.log`，逐个记录新进程并在启动失败时清理。完整 Windows PowerShell 启动流程实测通过：11 个 Maven 模块构建成功，8 个后端健康检查及前端访问正常，经 8080 网关登录并创建 `Q1`、基础分 8 的案例成功，同时启动拦截也通过。验证后已关闭应用、Sentinel 和 Nacos，并确认 5173、8080–8088、8848、8858、9848、9849 全部释放。启动、并发保护、退出检查记录分别保留于 `.runtime/startup-repair-validation.log`、`.runtime/startup-lock-validation.log`、`.runtime/startup-cleanup-validation.log`。
+Windows 启动时残留进程占用 JAR 或端口的问题通过停止脚本修复：按应用路径补查遗漏进程、校验启动时间，并在 PID 清理后再次扫描固定端口。启动流程保持稳定方案：每次执行 `clean package` 清掉旧 `target` 后完整构建全部模块，随后并发启动 Sentinel、7 个领域服务、Gateway 和前端；服务进程若在启动途中退出会立即提示对应日志并清理其余进程，避免空等 420 秒。`logs/build.log` 保留构建记录。完整 Windows PowerShell 启动流程实测通过：11 个 Maven 模块构建成功，8 个后端健康检查及前端访问正常，经 8080 网关登录并创建 `Q1`、基础分 8 的案例成功，同时启动拦截也通过。验证后已关闭应用、Sentinel 和 Nacos，并确认 5173、8080–8088、8848、8858、9848、9849 全部释放。启动、并发保护、退出检查记录分别保留于 `.runtime/startup-repair-validation.log`、`.runtime/startup-lock-validation.log`、`.runtime/startup-cleanup-validation.log`。
 
 本次完整业务验证使用独立 MySQL 8.0（端口 3307）、Seata Server 2.1.0 和 SkyWalking
 9.7.0；Redis、Kafka、MinIO 容器模式未在本机复测。容器部署说明与当前事件投递的限制见
@@ -51,7 +51,7 @@ C04 保存 `grading_task`、`grading_result` 和 `hit_evidence`。C05 保存复�
 
 ## 原始试卷与识别轨迹修订
 
-识别轨迹的标题、学号、序号、类型、状态、覆盖率和操作文字统一放大。复核页新增 `OriginalAnswerViewer`，使用带 JWT 的 Fetch 读取 `GET /api/batches/{batchId}/answers/{answerId}/original`，支持 PNG/JPEG 缩放、PDF/TXT 预览和原文件下载。切换答卷会取消旧请求并释放 Blob URL。C03 先验证批次归属、答卷归属，再从 `ObjectStorage` 读出原始字节；成功响应为二进制，错误仍为统一 JSON，并设置私有禁止缓存响应头。不新增数据库字段。
+识别轨迹的标题、学号、序号、类型、状态、作答字数和操作文字统一放大。复核页新增 `OriginalAnswerViewer`，使用带 JWT 的 Fetch 读取 `GET /api/batches/{batchId}/answers/{answerId}/original`，支持 PNG/JPEG 缩放、PDF/TXT 预览和原文件下载。切换答卷会取消旧请求并释放 Blob URL。C03 先验证批次归属、答卷归属，再从 `ObjectStorage` 读出原始字节；成功响应为二进制，错误仍为统一 JSON，并设置私有禁止缓存响应头。不新增数据库字段。
 
 前端取消上传图片压缩，文件接受类型与后端统一为 TXT、JPG/JPEG、PNG、PDF、ZIP。ZIP 原件指解压后的对应答卷，历史文件只能提供原先保存的版本。新增 8 项原件测试后，Maven verify 共 38 项通过；前端构建及上传幂等测试通过；完整隔离流程 15 项断言通过，包含原文件逐字节一致和其他教师访问被拒绝。日志见 `.runtime/verify-original-file.log`、`.runtime/verify-original-contract.log`。原有技术图中的 Canvas 上传压缩已不再使用；本机 Nacos 服务端为 3.3.0，与图中的 2.3.2 客户端/容器配置分别说明。
 
@@ -82,5 +82,8 @@ AI 评语拆分为直接生成与结合语音生成：直接生成不发送语�
 不直接覆盖教师最终评语。前端生成期间禁用按钮并显示进行中状态，后端缩短输出上限并将默认
 文本模型改为 `qwen-plus`。模型不可用时仍明确回退本地模板。
 
-用户服务新增手机通知通道绑定，通知服务新增模拟/Webhook 短信网关和发送记录。手机号在
-API、页面、日志和发送记录中均脱敏。Web Speech API 不保存原始录音。
+用户服务在注册时强制校验 QQ 邮箱验证码，保存本人绑定邮箱，同一已存在账号连续
+3 次密码错误后锁定 1 分钟，并支持通过绑定邮箱验证码找回密码；通知服务提供模拟、Webhook 与
+SMTP 发送和发送记录。通知设置页向本人展示完整绑定邮箱，发送记录中只展示脱敏地址，验证码
+明文不写入发送记录。开发阶段允许同一邮箱注册多个账号，“一邮箱一账号”的业务校验与唯一索引
+已以注释形式预留。Web Speech API 不保存原始录音。

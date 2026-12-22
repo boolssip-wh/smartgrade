@@ -47,5 +47,5 @@ export function notify(message, error = false) {
   window.clearTimeout(notify.timer)
   notify.timer = window.setTimeout(() => {
     session.toast = ''
-  }, 3200)
+  }, error ? 10000 : 3200)
 }

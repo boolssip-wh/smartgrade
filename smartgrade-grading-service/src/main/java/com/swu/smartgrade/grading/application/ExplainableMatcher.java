@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 @Component
 public class ExplainableMatcher {
@@ -21,13 +22,13 @@ public class ExplainableMatcher {
     }
 
     public MatchResult match(String text, List<RubricPoint> points,
-                             BigDecimal answerCoverageRatio, BigDecimal maxScore) {
+                             BigDecimal maxScore) {
         BigDecimal base = maxScore == null ? properties.getBaseScore() : properties.getBaseScore().min(maxScore);
-        return match(text, points, answerCoverageRatio, maxScore, base);
+        return match(text, points, maxScore, base);
     }
 
     public MatchResult match(String text, List<RubricPoint> points,
-                             BigDecimal answerCoverageRatio, BigDecimal maxScore, BigDecimal baseScore) {
+                             BigDecimal maxScore, BigDecimal baseScore) {
         // B3 参数读取点：初始分来自 batch 快照或 Nacos 默认值，教师现场可指出该值不是硬编码。
         BigDecimal initialScore = maxScore == null ? (baseScore == null ? properties.getBaseScore() : baseScore)
                 : com.swu.smartgrade.common.util.ScorePolicy.baseScore(maxScore, baseScore);
@@ -39,27 +40,33 @@ public class ExplainableMatcher {
         BigDecimal score = initialScore;
         BigDecimal confidenceTotal = BigDecimal.ZERO;
         for (RubricPoint point : points) {
-            // 卷面覆盖率要点读取 Nacos 的 min-answer-area-ratio；普通要点读取关键词/同义表达。
-            HitView hit = "LENGTH_COVERAGE".equalsIgnoreCase(point.pointType())
-                    ? checkCoverage(safeText, point, answerCoverageRatio)
-                    : findHit(safeText, point);
-            if (hit != null) {
-                hits.add(hit);
-                score = score.add(point.maxScore());
-                confidenceTotal = confidenceTotal.add(hit.confidence());
+            // 作答字数要点按“实际字数 ÷ 满分字数”比例计分；普通要点读取关键词/同义表达。
+            ScoredHit scored = isWordCount(point.pointType())
+                    ? checkWordCount(safeText, point)
+                    : fullScoreHit(findHit(safeText, point), point);
+            if (scored != null) {
+                hits.add(scored.hit());
+                score = score.add(scored.score());
+                confidenceTotal = confidenceTotal.add(scored.hit().confidence());
             }
         }
         BigDecimal ceiling = maxScore == null ? score : maxScore;
-        score = score.min(ceiling);
         if (properties.isRoundToInteger()) {
             score = score.setScale(0, RoundingMode.HALF_UP);
+            if (maxScore != null) {
+                // 兼容历史小数满分：最终分仍为整数，且不能超过满分向下取整后的上限。
+                score = score.min(maxScore.setScale(0, RoundingMode.FLOOR));
+            }
         } else {
-            score = score.setScale(2, RoundingMode.HALF_UP);
+            score = score.min(ceiling).setScale(2, RoundingMode.HALF_UP);
         }
-        score = score.min(ceiling);
         BigDecimal confidence = points.isEmpty() ? BigDecimal.ZERO
                 : confidenceTotal.divide(BigDecimal.valueOf(points.size()), 2, RoundingMode.HALF_UP);
         return new MatchResult(hits, score, confidence);
+    }
+
+    private ScoredHit fullScoreHit(HitView hit, RubricPoint point) {
+        return hit == null ? null : new ScoredHit(hit, point.maxScore());
     }
 
     private HitView findHit(String text, RubricPoint point) {
@@ -101,18 +108,33 @@ public class ExplainableMatcher {
         return Math.max(0, text.length() - 1);
     }
 
-    private HitView checkCoverage(String text, RubricPoint point, BigDecimal answerCoverageRatio) {
-        BigDecimal ratio = answerCoverageRatio == null ? BigDecimal.ZERO : answerCoverageRatio;
-        // B3 现场证据：低于 Nacos 配置的阈值时不命中，达到阈值才生成可解释证据。
-        if (ratio.compareTo(properties.getMinAnswerAreaRatio()) < 0) {
+    private ScoredHit checkWordCount(String text, RubricPoint point) {
+        int count = text.replaceAll("\\s+", "").length();
+        if (count == 0) {
             return null;
         }
-        String evidence = "卷面作答覆盖率 " + ratio.multiply(BigDecimal.valueOf(100))
-                .setScale(0, RoundingMode.HALF_UP) + "%，达到至少 "
-                + properties.getMinAnswerAreaRatio().multiply(BigDecimal.valueOf(100))
-                .stripTrailingZeros().toPlainString() + "% 的要求。";
-        return new HitView(point.pointId(), point.pointName(), "LENGTH",
-                evidence, 0, text.length(), properties.getMinAnswerAreaRatio());
+        int target = point.fullScoreWordCount() == null || point.fullScoreWordCount() < 1
+                ? Math.max(1, properties.getDefaultFullScoreWordCount())
+                : point.fullScoreWordCount();
+        BigDecimal ratio = BigDecimal.valueOf(Math.min(count, target))
+                .divide(BigDecimal.valueOf(target), 6, RoundingMode.HALF_UP);
+        BigDecimal earned = point.maxScore().multiply(ratio).setScale(4, RoundingMode.HALF_UP);
+        String evidence;
+        if (count >= target) {
+            evidence = "作答字数 " + count + " 字，达到 " + target + " 字满分线，获得该项 "
+                    + earned.stripTrailingZeros().toPlainString() + " 分。";
+        } else {
+            evidence = "作答字数 " + count + " 字，未达到 " + target + " 字满分线，按比例获得 "
+                    + earned.stripTrailingZeros().toPlainString() + "/"
+                    + point.maxScore().stripTrailingZeros().toPlainString() + " 分。";
+        }
+        return new ScoredHit(new HitView(point.pointId(), point.pointName(), "WORD_COUNT",
+                evidence, 0, text.length(), ratio.setScale(2, RoundingMode.HALF_UP)), earned);
+    }
+
+    private boolean isWordCount(String pointType) {
+        String normalized = pointType == null ? "" : pointType.toUpperCase(Locale.ROOT);
+        return "WORD_COUNT".equals(normalized) || "LENGTH_COVERAGE".equals(normalized);
     }
 
     private String sentenceAt(String text, int index) {
@@ -135,5 +157,8 @@ public class ExplainableMatcher {
     }
 
     private record SearchTerm(String text, String matchType, BigDecimal confidence) {
+    }
+
+    private record ScoredHit(HitView hit, BigDecimal score) {
     }
 }

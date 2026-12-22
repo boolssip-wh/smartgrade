@@ -49,6 +49,7 @@ public class BatchApplicationService {
         batch.setQuestionNo(request.questionNo());
         batch.setQuestionTitle(request.questionTitle());
         batch.setQuestionText(request.questionText());
+        batch.setReferenceAnswer(request.referenceAnswer());
         batch.setMaxScore(request.maxScore());
         batch.setBaseScore(baseScore);
         batch.setStatus("DRAFT");
@@ -77,7 +78,8 @@ public class BatchApplicationService {
         catch (feign.FeignException.NotFound ex) { /* A draft batch does not have a frozen rule yet. */ }
         var progress = progress(batchId);
         return new BatchDetailView(batch.getBatchId(), batch.getExamName(), batch.getQuestionNo(),
-                batch.getQuestionTitle(), batch.getQuestionText(), batch.getMaxScore(), batch.getStatus(),
+                batch.getQuestionTitle(), batch.getQuestionText(), batch.getReferenceAnswer(),
+                batch.getMaxScore(), batch.getStatus(),
                 offset(batch), progress, view(batch), version,
                 com.swu.smartgrade.common.util.ScorePolicy.baseScore(batch.getMaxScore(), batch.getBaseScore()));
     }

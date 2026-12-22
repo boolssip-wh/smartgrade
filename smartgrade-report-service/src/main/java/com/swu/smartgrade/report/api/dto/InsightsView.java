@@ -10,6 +10,7 @@ public record InsightsView(
         BigDecimal maxScore,
         long reviewedCount,
         List<ScoreBand> scoreBands,
-        List<PointInsight> pointInsights
+        List<PointInsight> pointInsights,
+        WordCountInsight wordCountInsight
 ) {
 }
