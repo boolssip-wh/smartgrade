@@ -57,6 +57,8 @@
 .\scripts\start-nacos.ps1
 ```
 
+`start-nacos.ps1` 在空机上会先启动 Seata 占用 8091 事务端口，再启动 Nacos，避免 Windows 动态端口从 1024 起分配时，Nacos 内部回环连接恰好抢占 Seata 的 8091。
+
 再使用最终演示一键脚本。它会继续启动 MySQL、Seata、SkyWalking、Sentinel 和全部业务服务：
 
 ```powershell
